@@ -30,7 +30,7 @@ The sections below add what is specific to this project.
 - New tasks and ad-hoc completion records take the next `T` ID ([D57](DESIGN.md#d57)). The older B, N and NB IDs keep their names.
 - After a task group's commits, including its review fixes, the main agent reviews the committed range for gaps ([D44](DESIGN.md#d44)). It reports each gap before it fixes one, unless the user asked for fixes.
 
-**Gates.** `scripts/run-gates.sh` runs `.agents/tools/sync.py --check`, `.agents/tools/check_docs.py`, `ruff check .`, `mypy youtube_whisperer` and `.agents/tools/check_coverage.py`. The coverage gate uses its default threshold of 90%.
+**Gates.** `scripts/run-gates.sh` is the default script, with no gate added or changed.
 
 **Tests.**
 

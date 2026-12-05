@@ -11,7 +11,7 @@
     "tasks": {
       "id": "(?:T|NB|N|B)\\d+",
       "title_separators": [
-        " \u2014",
+        " —",
         ":"
       ]
     }
@@ -22,10 +22,10 @@
     "safety": "Never contact YouTube, Azure Speech or a real Redis server, never load a real Whisper model, and never use .env, the browser profile, the media library or the host model cache."
   },
   "sync": {
-    "version": "v5.3.1",
+    "version": "v5.4.0",
     "files": {
       ".agents/README.md": {
-        "sha256": "3b8e9f4c70316a17dd33013aa7f625552b05e7ff8bd7f3c8f390996714d7585c",
+        "sha256": "57234d877e00dbbc12d445c365712581e212d726439ec84881e445fb24dd7779",
         "mode": "644"
       },
       ".agents/skills/adversarial-review/SKILL.md": {
@@ -57,7 +57,7 @@
         "mode": "644"
       },
       ".agents/skills/project-review/SKILL.md": {
-        "sha256": "1387a049e7477a39b61e19bf720abf56c06e023e7aa55d9c91b5b3a206c407b7",
+        "sha256": "c4801ccdb62be8bd11c6afdecdc8f893612c3cd7f478adce1fb1db931e14b561",
         "mode": "644"
       },
       ".agents/tools/check_coverage.py": {
@@ -65,23 +65,31 @@
         "mode": "755"
       },
       ".agents/tools/check_docs.py": {
-        "sha256": "03999d733b7f7eb5000215b7b842c564afe6d8b8e8c0b84fc8d77f98715bc4c0",
+        "sha256": "a5d893fec256d89b56e69d7d4a4d7df58fa3977435f6d014626f1a4924c8f3e7",
         "mode": "755"
       },
       ".agents/tools/close_task.py": {
-        "sha256": "3dc96a00477c50a1299148e7f955c4340c5283a16b1bac08f761b588b2bcd762",
+        "sha256": "97c7aebc51f4a962dbdac233284ed4eb088a9bb713e4497f45bd938a7493236a",
         "mode": "755"
       },
       ".agents/tools/common.py": {
         "sha256": "6e83dc537ccab65b401f723b60025533dd2ef6b7a818a82d4ceaf0d43f0977cc",
         "mode": "644"
       },
+      ".agents/tools/conformance.py": {
+        "sha256": "117425df2ee49ffd8803f36d475b623eff328bba5283b7c60a7cfb001b1f7ad2",
+        "mode": "644"
+      },
       ".agents/tools/dispatch.py": {
         "sha256": "ac4e90e27aa2c60f0f8f5808322e74b6e0a700f7225bdbaedcc76754a9c1050d",
         "mode": "755"
       },
+      ".agents/tools/relink.py": {
+        "sha256": "2aed3d358cd4188667f983acad839fed42f11bdcb5c9aa930d64b5948269ed11",
+        "mode": "755"
+      },
       ".agents/tools/sync.py": {
-        "sha256": "3e55682e537106878130b93f8be64c8d068af7e050338e98bae0c4b856c4b4ab",
+        "sha256": "f5f18dc3a7c734c213934ff13f5fd73f88aecb3273eb9451e3de7bb90f233112",
         "mode": "755"
       },
       "STYLE.md": {
@@ -89,7 +97,7 @@
         "mode": "644"
       },
       "WORKFLOW.md": {
-        "sha256": "e75e77d3ad66613fda76d8858f49c7dfc83ebf4fa3b7add2374c5fc1ba98af81",
+        "sha256": "102de929d8a66f4792e4ad81bb396a3196b1b993fa622757f7a1b3a1263a5809",
         "mode": "644"
       },
       "tasks/README.md": {
@@ -101,6 +109,6 @@
         "mode": "755"
       }
     },
-    "digest": "43ebd6ed43241ee4aab873e9cd2ec655462b2160a0037150de335647b9779347"
+    "digest": "a48f47aa4d3deae22a9b54b1bba8ebd7b91065e21a18f7995b97a744022c171a"
   }
 }

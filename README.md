@@ -173,7 +173,7 @@ The script runs these gates in order, and stops at the first failure:
 4. `mypy youtube_whisperer` type-checks the package. Tests are outside the mypy gate ([D1](DESIGN.md#d1)).
 5. `.agents/tools/check_coverage.py` runs pytest and requires 90% statement and branch coverage for every measured file and the project.
 
-[.agents/README.md](.agents/README.md) describes the shared tools, and [agent-workflow.json](agent-workflow.json) configures them. The shared workflow is installed from release tags of [agent-workflow-common](https://github.com/liboyin/agent-workflow-common), as [Update to a release](.agents/README.md#update-to-a-release) describes.
+[.agents/README.md](.agents/README.md) describes the shared tools, and [agent-workflow.json](agent-workflow.json) configures them. The shared workflow is installed from release tags of [agent-workflow-common](https://github.com/liboyin/agent-workflow-common), as [Conform to the release](.agents/README.md#conform-to-the-release) describes.
 
 Tests run in random order through `pytest-randomly`; reproduce an ordering failure with the printed `--randomly-seed=<seed>`. For focused checks, use `pytest --no-cov` to avoid the aggregate coverage failure caused by selecting only part of the suite.
 
