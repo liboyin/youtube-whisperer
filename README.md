@@ -28,6 +28,8 @@ Open the repository in VS Code and reopen it in the Dev Container (`.devcontaine
 
 **The image.** The dev container's `app` service builds the Dockerfile's `dev` target (`.devcontainer/docker-compose.devcontainer.yaml`), which installs the locked runtime and `dev` dependencies and the editable project into the venv at `/opt/venv`, first on `PATH`, with every PyPI package fetched through `PYPI_PROXY` when it is set. The workers it also starts keep the `runtime` image.
 
+The `dev` target also installs the GitHub CLI, `gh`, from GitHub's official apt repository, and the build fails unless the repository's signing keys match the published fingerprints. The release procedure of agent-workflow-common uses it. The image holds no login, so run `gh auth login` in the container once.
+
 **The creation hook.** The hook installs no Python packages. It does these steps:
 
 1. It checks offline that `uv.lock` still matches `pyproject.toml`, and it fails if they differ. It never rewrites the lock.
