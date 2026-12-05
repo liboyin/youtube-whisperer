@@ -313,6 +313,20 @@ The devcontainer is where agents work, so it never inherits the production mount
 
 These decisions record accepted policy and its rationale. [WORKFLOW](WORKFLOW.md), [AGENTS](AGENTS.md), the [review skill](.agents/skills/adversarial-review/SKILL.md) and the [group workflow](.agents/skills/grouped-task-execution/SKILL.md) own current requirements and procedures. Historical supersessions below do not reactivate retired requirements. Automated tests must remain isolated from live services, models and host data.
 
+### Current decisions
+
+These decisions still set this project's own rules:
+
+- [D1](#d1): the mypy gate covers `youtube_whisperer` only, and tests are not type-checked.
+- [D29](#d29): agents work in the dev container with harness permissions set to Full Access or bypass.
+- [D30](#d30): under Claude Code, `dispatch.py` runs the Codex CLI for each formal review.
+- [D44](#d44): after a task group's commits, the main agent reviews the committed range for gaps.
+- [D57](#d57): new tasks and ad-hoc completion records take the next `T` ID.
+- [D61](#d61): the Ruff configuration matches youtube-collector's.
+- [D62](#d62): the shared workflow is installed from release tags of agent-workflow-common, and `scripts/run-gates.sh` is the one gate command.
+
+The tables below are the history of the governance decisions. WORKFLOW.md and the synced skills now own the rules that the other rows set.
+
 ### Validation and coverage
 
 | ID | Accepted decision and rationale | Applies to |
