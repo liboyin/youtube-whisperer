@@ -33,4 +33,4 @@ END { if (held != "") print held }
 ' < "$1"
 
 # To run this script over all .srt files:
-# find . -name "*.srt" -exec sh -c './extract_subtitle_text.sh "$1" > "${1%.srt}.txt"' _ {} \;
+# find . -name "*.srt" -exec sh -c '/path/to/scripts/extract_subtitle_text.sh "$1" > "${1%.srt}.txt"' _ {} \;

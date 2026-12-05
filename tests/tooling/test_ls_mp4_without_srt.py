@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 # Shell scripts are not importable, so the script under test is named by path instead of `testee`.
-SCRIPT = Path(__file__).resolve().parents[2] / 'ls_mp4_without_srt.sh'
+SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'ls_mp4_without_srt.sh'
 
 
 @pytest.fixture

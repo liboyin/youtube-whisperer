@@ -48,7 +48,7 @@ warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=youtube_whisperer --cov=.agents/skills/adversarial-review/references --cov-report=term-missing --cov-fail-under=80"
+addopts = "--cov=youtube_whisperer --cov-report=term-missing --cov-fail-under=90"
 
 [tool.coverage.run]
 branch = true
@@ -58,6 +58,8 @@ include = ["youtube_whisperer*"]
 
 [tool.ruff]
 line-length = 120
+# agent-workflow-common lints the synced tools under its own rules.
+extend-exclude = [".agents"]
 
 [tool.ruff.lint]
 # pycodestyle, Pyflakes, import order, bugbear, pyupgrade and pydocstyle. The target Python

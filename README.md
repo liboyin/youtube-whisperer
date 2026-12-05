@@ -33,7 +33,7 @@ Open the repository in VS Code and reopen it in the Dev Container (`.devcontaine
 1. It checks offline that `uv.lock` still matches `pyproject.toml`, and it fails if they differ. It never rewrites the lock.
 2. It creates the Claude Code and Codex state directories on the `dev_persist` volume, so sign-ins, settings and history survive rebuilds on this machine.
 3. It runs `.devcontainer/setup-github-ssh.sh`, which fetches GitHub's SSH host keys over HTTPS from `api.github.com/meta` and writes them to `~/.ssh/known_hosts`.
-4. It clones [agent-workflow-common](https://github.com/liboyin/agent-workflow-common) into `~/persist/agent-workflow-common` on the first creation and links it at `/workspaces/agent-workflow-common` ([D56](DESIGN.md#d56)). Later creations reuse the checkout without pulling or resetting it, so run `git pull` there yourself to update it. The hook stops, and preserves both paths, if the link path is taken by something else or the checkout is not a valid checkout with the shared tools.
+4. It makes `ubuntu` the owner of `/workspaces` itself, but of nothing below it, so that reviewer worktrees can be created beside the project.
 5. It installs Claude Code and standalone Codex with their native installers.
 
 Sign in with `codex login` before using direct CLI review; [the review skill](.agents/skills/adversarial-review/SKILL.md#reviewer-session) owns dispatch and authentication checks.
@@ -48,7 +48,7 @@ Sign in with `codex login` before using direct CLI review; [the review skill](.a
 - It mounts `WHISPER_MODELS_VOLUME` as the model cache, and `FIREFOX_PROFILE_DIR` read-only. Without these settings it keeps the development model cache and an empty profile volume.
 - It sets `WHISPERER_REAL_DATA=1`.
 - It keeps the development Redis volume. Tasks queued in the production stack stay there, and tasks submitted to the dev container's API stay in the development queue.
-- Opening it authorizes no agent run against real data or live services. Tests must still use only test-owned storage ([AGENTS.md](AGENTS.md#validation-and-review)).
+- Opening it authorizes no agent run against real data or live services. Tests must still use only test-owned storage ([AGENTS.md](AGENTS.md#this-project)).
 
 Both configurations are the same Compose project, so a switch between them recreates the containers. `docker compose down -v` in the dev container's project deletes its development volumes, including `dev_persist`.
 
@@ -146,9 +146,9 @@ The default dev container ignores the three host-path variables. The REAL DATA d
 `pyproject.toml` declares dependencies: runtime ones under `[project]` and dev tools in the `dev` dependency group. `uv.lock` pins the full resolution, including artifact hashes and the `pathlib-extensions` commit. The lock changes only through deliberate commands (`uv lock`, the update script below, or `uv add`); rebuilding the container never changes it. Refresh it from the dev container with the update script, which locks and then applies the new lock to the dev container's venv with `uv sync --locked`:
 
 ```sh
-./update-dependencies.sh                          # move every package to the newest version pyproject.toml allows
-./update-dependencies.sh yt-dlp                   # move only the named packages
-./update-dependencies.sh pathlib-extensions       # bump the git dependency to its latest commit
+scripts/update-dependencies.sh                    # move every package to the newest version pyproject.toml allows
+scripts/update-dependencies.sh yt-dlp             # move only the named packages
+scripts/update-dependencies.sh pathlib-extensions # bump the git dependency to its latest commit
 ```
 
 uv prints each version change. To add a dependency, use `uv add <package>` for runtime or `uv add --group dev <package>` for a dev tool; it updates `pyproject.toml`, `uv.lock` and the venv together.
@@ -157,23 +157,25 @@ Then review the `uv.lock` diff, run the gates under [Testing](#testing), and com
 
 ## Testing
 
-For non-trivial code, test or configuration changes, run the required gates before commit. [AGENTS.md](AGENTS.md#validation-and-review) owns baseline selection and documentation/cosmetic exceptions:
+For non-trivial code, test or configuration changes, run the gates before the commit. [WORKFLOW.md](WORKFLOW.md#validation-and-review) owns when they are required:
 
 ```sh
-./check-coverage.sh
-mypy youtube_whisperer
-ruff check .
+scripts/run-gates.sh
 ```
 
-`check-coverage.sh` runs pytest and requires at least 80% statement and branch coverage for every measured file and the project. `COVERAGE_THRESHOLD` overrides the script threshold with a number from 0 to 100 inclusive; an empty value keeps 80, and any non-numeric, non-finite or out-of-range value fails before pytest runs. pytest also retains its configured aggregate floor. Pass only whole-suite options such as `-x` or `-q` to this gate; selected test paths cannot certify per-file coverage. Run the gate from the repository root. Before pytest runs, it refuses unless `python3` matches the version that `.python-version` pins and `youtube_whisperer` resolves to the package in the working directory, so a stale venv or another tree's editable install cannot pass it. Tests are intentionally outside the mypy gate.
+The script runs these gates in order, and stops at the first failure:
 
-Coverage also includes the standalone review tools in [the review skill's references](.agents/skills/adversarial-review/references/). `mutate.py` runs tests and mutants in an isolated scratch copy. `worktree_gates.py` freezes a candidate in its own Git worktree and runs the gates there. Their tests load each script by file path and use owned temporary Git repositories. The integrity snapshot, reviewer dispatch and documentation checks are shared tools in the [agent-workflow-common](https://github.com/liboyin/agent-workflow-common) checkout at `../agent-workflow-common` ([D58](DESIGN.md#d58)). [agent-workflow.json](agent-workflow.json) configures them.
+1. `.agents/tools/sync.py --check` checks that the synced workflow files match their release.
+2. `.agents/tools/check_docs.py` checks the Markdown links and the style rules of [STYLE.md](STYLE.md). The documents that predate those rules, which `agent-workflow.json` lists, are checked on changed lines only.
+3. `ruff check .` lints the project. The synced tools under `.agents/` are linted in agent-workflow-common instead.
+4. `mypy youtube_whisperer` type-checks the package. Tests are outside the mypy gate ([D1](DESIGN.md#d1)).
+5. `.agents/tools/check_coverage.py` runs pytest and requires 90% statement and branch coverage for every measured file and the project.
 
-Run `../agent-workflow-common/tools/check_docs.py` to check the Markdown links and the style rules of [STYLE.md](STYLE.md). Every change that touches Markdown must pass it. The documents that predate those rules, which `agent-workflow.json` lists, are checked on changed lines only.
+[.agents/README.md](.agents/README.md) describes the shared tools, and [agent-workflow.json](agent-workflow.json) configures them. The shared workflow is installed from release tags of [agent-workflow-common](https://github.com/liboyin/agent-workflow-common), as [Update to a release](.agents/README.md#update-to-a-release) describes.
 
 Tests run in random order through `pytest-randomly`; reproduce an ordering failure with the printed `--randomly-seed=<seed>`. For focused checks, use `pytest --no-cov` to avoid the aggregate coverage failure caused by selecting only part of the suite.
 
-[The test bootstrap](tests/conftest.py) owns temporary home, asset and model paths, synthetic settings and cleanup. Always start pytest in a fresh Python process; prior application-settings imports or repeated embedded `pytest.main()` calls are rejected. Tests must not reach external services, real models or host data; [AGENTS.md](AGENTS.md#tests) owns these protections.
+[The test bootstrap](tests/conftest.py) owns temporary home, asset and model paths, synthetic settings and cleanup. Always start pytest in a fresh Python process. The bootstrap rejects earlier imports of the application's settings and repeated embedded `pytest.main()` calls. Tests must not reach external services, real models or host data, under [WORKFLOW.md](WORKFLOW.md#tests) and [AGENTS.md](AGENTS.md#this-project).
 
 ## Operational Notes
 
@@ -185,4 +187,4 @@ Tests run in random order through `pytest-randomly`; reproduce an ordering failu
 - Queue and dead-letter clearing snapshots then deletes non-atomically; concurrent additions can be removed without appearing in the response. Clearing queues does not cancel work already running.
 - Older persisted payloads may require manual Redis repair; see [upgrade guidance](DESIGN.md#transcription-requests-and-upgrades) before switching versions.
 
-The repository also includes `extract_subtitle_text.sh` to print an SRT file's cue text without its indexes, timing lines or blank lines, from LF or CRLF input, and `ls_mp4_without_srt.sh` to find videos without sibling subtitles. Known defects and accepted limitations are tracked in [tasks/TODO.md](tasks/TODO.md) and [DESIGN.md](DESIGN.md).
+The repository also includes `scripts/extract_subtitle_text.sh` to print an SRT file's cue text without its indexes, timing lines or blank lines, from LF or CRLF input, and `scripts/ls_mp4_without_srt.sh` to find videos without sibling subtitles. Known defects and accepted limitations are tracked in [tasks/TODO.md](tasks/TODO.md) and [DESIGN.md](DESIGN.md).

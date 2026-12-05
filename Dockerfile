@@ -10,7 +10,7 @@ ARG PYPI_PROXY
 # The application runs from a uv-managed venv built from the distro's python3; uv never
 # downloads an interpreter. The venv lives outside the project directory because the dev
 # container bind-mounts the workspace over it, which would hide an in-project .venv.
-# UV_PROJECT_ENVIRONMENT points the dev container's `uv sync` (update-dependencies.sh) at the
+# UV_PROJECT_ENVIRONMENT points the dev container's `uv sync` (scripts/update-dependencies.sh) at the
 # same venv.
 ENV DEBIAN_FRONTEND=noninteractive \
     NVIDIA_DRIVER_CAPABILITIES=all \
@@ -43,7 +43,7 @@ RUN export DENO_INSTALL=/usr/local && curl -fsSL https://deno.land/install.sh | 
 COPY --from=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 /uv /usr/local/bin/uv
 
 # The venv and the project directory belong to the runtime user from the start, so the dev
-# container's `uv sync` (update-dependencies.sh) can update the venv without a recursive
+# container's `uv sync` (scripts/update-dependencies.sh) can update the venv without a recursive
 # chown, which would copy the whole venv into another layer.
 RUN install -d -o ubuntu -g ubuntu /opt/venv /workspaces/youtube-whisperer
 USER ubuntu

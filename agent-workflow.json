@@ -1,4 +1,5 @@
 {
+  "package": "youtube_whisperer",
   "check_docs": {
     "changed_lines_only": [
       "DESIGN.md",
@@ -10,7 +11,7 @@
     "tasks": {
       "id": "(?:T|NB|N|B)\\d+",
       "title_separators": [
-        " —",
+        " \u2014",
         ":"
       ]
     }
@@ -19,5 +20,87 @@
     "model": "gpt-6.2-sol",
     "effort": "high",
     "safety": "Never contact YouTube, Azure Speech or a real Redis server, never load a real Whisper model, and never use .env, the browser profile, the media library or the host model cache."
+  },
+  "sync": {
+    "version": "v5.3.1",
+    "files": {
+      ".agents/README.md": {
+        "sha256": "3b8e9f4c70316a17dd33013aa7f625552b05e7ff8bd7f3c8f390996714d7585c",
+        "mode": "644"
+      },
+      ".agents/skills/adversarial-review/SKILL.md": {
+        "sha256": "ae5592ef6569fd1872140c41ee69b370ea139990947ccbc3bcf5421eb97a679c",
+        "mode": "644"
+      },
+      ".agents/skills/adversarial-review/references/evidence-reuse.md": {
+        "sha256": "429bbbf4af903824314d375d882431c3d6cf1323c5c27791ff653b26ff6e55a6",
+        "mode": "644"
+      },
+      ".agents/skills/adversarial-review/references/mutate.py": {
+        "sha256": "e34688a428b87265690f57094d13eb5fa4cb6aba1a29413e6856def985232fdb",
+        "mode": "755"
+      },
+      ".agents/skills/adversarial-review/references/review-record.md": {
+        "sha256": "44830179c28852cf258d7cc5e068d4c67a59731055965e022e0029a9421deb3e",
+        "mode": "644"
+      },
+      ".agents/skills/adversarial-review/references/scratch-testing.md": {
+        "sha256": "ff3b71bc3820c5d41f1779ec4a6c8185904cada7eae41e4b18c14e302c8cfd25",
+        "mode": "644"
+      },
+      ".agents/skills/adversarial-review/references/worktree_gates.py": {
+        "sha256": "414be0e7456c6d6b9ad2890ec23de03c41cee592b184fe4da0a797a3a3f1df8c",
+        "mode": "755"
+      },
+      ".agents/skills/grouped-task-execution/SKILL.md": {
+        "sha256": "343eaa5e2332a2df2154b741abb96c024fa09f30df0fa9957905a28e0cd56c24",
+        "mode": "644"
+      },
+      ".agents/skills/project-review/SKILL.md": {
+        "sha256": "1387a049e7477a39b61e19bf720abf56c06e023e7aa55d9c91b5b3a206c407b7",
+        "mode": "644"
+      },
+      ".agents/tools/check_coverage.py": {
+        "sha256": "472c2ba596d1b6325cc3d3d664657a1668628dba6f9a831bdc13209e3dcb9f1a",
+        "mode": "755"
+      },
+      ".agents/tools/check_docs.py": {
+        "sha256": "03999d733b7f7eb5000215b7b842c564afe6d8b8e8c0b84fc8d77f98715bc4c0",
+        "mode": "755"
+      },
+      ".agents/tools/close_task.py": {
+        "sha256": "3dc96a00477c50a1299148e7f955c4340c5283a16b1bac08f761b588b2bcd762",
+        "mode": "755"
+      },
+      ".agents/tools/common.py": {
+        "sha256": "6e83dc537ccab65b401f723b60025533dd2ef6b7a818a82d4ceaf0d43f0977cc",
+        "mode": "644"
+      },
+      ".agents/tools/dispatch.py": {
+        "sha256": "ac4e90e27aa2c60f0f8f5808322e74b6e0a700f7225bdbaedcc76754a9c1050d",
+        "mode": "755"
+      },
+      ".agents/tools/sync.py": {
+        "sha256": "3e55682e537106878130b93f8be64c8d068af7e050338e98bae0c4b856c4b4ab",
+        "mode": "755"
+      },
+      "STYLE.md": {
+        "sha256": "541bad2fbe658e2f41586167ce627513a5381df82117de4e02993f47eba2aa97",
+        "mode": "644"
+      },
+      "WORKFLOW.md": {
+        "sha256": "e75e77d3ad66613fda76d8858f49c7dfc83ebf4fa3b7add2374c5fc1ba98af81",
+        "mode": "644"
+      },
+      "tasks/README.md": {
+        "sha256": "033f0de25251a2004237b57262f5c3e3d81615c107fa4b68aaf1d0c1e0aca5b3",
+        "mode": "644"
+      },
+      "scripts/update-dependencies.sh": {
+        "sha256": "1ffd6be50615ad8feb9dc224b4b6bb9b06d4f1c45f9dcc2c6648ae147fdb4a89",
+        "mode": "755"
+      }
+    },
+    "digest": "43ebd6ed43241ee4aab873e9cd2ec655462b2160a0037150de335647b9779347"
   }
 }

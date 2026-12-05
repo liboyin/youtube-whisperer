@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 # Shell scripts are not importable; tests run this path in a fresh bash process.
-SCRIPT = Path(__file__).resolve().parents[2] / 'extract_subtitle_text.sh'
+SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'extract_subtitle_text.sh'
 
 # Cue indexes, both millisecond separators, cue settings, a timing line without an index,
 # repeated blanks, and dialogue that resembles structure.
