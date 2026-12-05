@@ -136,7 +136,7 @@ Compose also reads a few **interpolation** variables (host-side paths and build 
 | `WHISPER_MODELS_VOLUME` | `whisper_models` (named volume) | Host directory or volume for the Whisper model cache. |
 | `FIREFOX_PROFILE_DIR` | `firefox_profile` (named volume) | Host Firefox profile for yt-dlp cookies; set it to download private/age-gated videos. |
 | `APT_PROXY` | empty (none) | Optional apt caching proxy used during image build. |
-| `PYPI_PROXY` | empty (none) | Optional PyPI proxy for every PyPI package the image installs, including the dev container's dev tools. `update-dependencies.sh` still resolves against PyPI. |
+| `PYPI_PROXY` | empty (none) | Optional PyPI proxy for every PyPI package the image installs, including the dev container's dev tools. `scripts/update-dependencies.sh` still resolves against PyPI. |
 | `BUILD_COMMON_CONTEXT` | pinned Git URL (`docker-build-common.git#v1.2.0`) | Shared build-helper source; a local clone avoids fetching that context. |
 
 The default dev container ignores the three host-path variables. The REAL DATA dev container requires `ASSETS_DIR`, and falls back to development storage instead of the named volumes above when `WHISPER_MODELS_VOLUME` or `FIREFOX_PROFILE_DIR` is unset ([Dev Container](#dev-container-recommended)).

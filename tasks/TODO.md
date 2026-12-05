@@ -40,4 +40,4 @@ These items are outside the sequence:
 
 ## Deferred findings
 
-No deferred review finding lacks an open task.
+- `mutate.py` reads a `TypeError` that broken mutated code raises as a kill, so each kill's failure detail must be read. [T2](closed/T2.md), finding 5. Trigger: the shared tool can tell where an exception was raised, or an invalid kill reaches evidence.
