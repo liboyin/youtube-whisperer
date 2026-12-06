@@ -270,7 +270,7 @@ Run exactly one YouTube worker, one Whisper worker per GPU, and as many Azure wo
 
 ### Build helpers come from a shared repository
 
-The `apt` and Python dependency steps of the image build live in [`docker-build-common`](https://github.com/liboyin/docker-build-common), not in this repo. They used to be local `docker_apt_install.sh` / `docker_pip_install.sh` scripts, copy-pasted across several projects and hand-synced, which drifted — fixes reached some repos and not others. This project uses `apt_install.sh` and `uv_install.sh`; the library keeps `pip_install.sh` for projects that have not migrated to uv ([D50](#d50)).
+The `apt` and Python dependency steps of the image build live in [`docker-build-common`](https://github.com/liboyin/docker-build-common), not in this repo. They used to be local `docker_apt_install.sh` / `docker_pip_install.sh` scripts, copy-pasted across several projects and hand-synced, which drifted — fixes reached some repos and not others. This project uses `apt_install.sh`, `uv_install.sh` and, for the dev image's GitHub CLI, `gh_install.sh`. The library keeps `pip_install.sh` for projects that have not migrated to uv ([D50](#d50)).
 
 Compose supplies the helpers as a named build context (`build_common`) pinned to a version tag, and the Dockerfile bind-mounts that context for the length of each `RUN`. Bind-mounting rather than `COPY` keeps them build-time only: nothing is added to a layer and nothing ships in the image. `BUILD_COMMON_CONTEXT` overrides the pinned URL with a local clone, which avoids fetching that helper context and allows testing a helper change before it is tagged; other image-build steps still need their dependencies.
 

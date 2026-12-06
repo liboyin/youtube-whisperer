@@ -72,31 +72,14 @@ FROM runtime AS dev
 ARG PYPI_PROXY
 
 # The GitHub CLI, which the release procedure of agent-workflow-common runs (draft pull requests
-# and scripts/release_check.py). It comes from GitHub's official apt repository, as
-# https://github.com/cli/cli/blob/trunk/docs/install_linux.md describes. The build fails unless
-# the keyring's primary keys are exactly the two fingerprints that the guide publishes. An apt pin
-# takes gh only from cli.github.com: Ubuntu's universe has an older gh, and without the pin a
-# failed fetch of GitHub's index, which apt only warns about, would install that one. gh is in
-# the dev image only, and holds no login: `gh auth login` runs in the container.
+# and scripts/release_check.py). The shared gh_install.sh takes it from GitHub's official apt
+# repository: it checks the keyring's fingerprints and pins gh to cli.github.com, so Ubuntu's
+# older gh never installs in its place. gh is in the dev image only, and holds no login:
+# `gh auth login` runs in the container.
 USER root
 ARG APT_PROXY
 RUN --mount=type=bind,from=build_common,target=/build-common \
-    keyring=/etc/apt/keyrings/githubcli-archive-keyring.gpg \
-    && install -d -m 755 /etc/apt/keyrings /etc/apt/sources.list.d \
-    && curl -fsSL -o "$keyring" https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-    && chmod go+r "$keyring" \
-    && GNUPGHOME="$(mktemp -d)" \
-    && export GNUPGHOME \
-    && test "$(gpg --show-keys --with-colons "$keyring" \
-        | awk -F: '$1 == "pub" { primary = 1; next } $1 == "fpr" && primary { print $10; primary = 0 }' \
-        | sort | tr '\n' ' ')" \
-        = "2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325 " \
-    && rm -rf "$GNUPGHOME" \
-    && echo "deb [arch=$(dpkg --print-architecture) signed-by=$keyring] https://cli.github.com/packages stable main" \
-        > /etc/apt/sources.list.d/github-cli.list \
-    && printf 'Package: gh\nPin: origin cli.github.com\nPin-Priority: 1001\n\nPackage: gh\nPin: release o=Ubuntu\nPin-Priority: -1\n' \
-        > /etc/apt/preferences.d/github-cli \
-    && /build-common/apt_install.sh gh
+    /build-common/gh_install.sh
 USER ubuntu
 
 # Mount point of the dev container's dev_persist volume (Claude Code and Codex state),
