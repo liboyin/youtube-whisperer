@@ -32,7 +32,7 @@ These items are outside the sequence:
 - For an infrastructure change, run a Compose smoke test on the host. The devcontainer has no Docker daemon.
 - Clean static analysis is not proof of correct concurrent behavior.
 
-**Live services.** Keep checks against YouTube and Azure Speech out of the automated suite. Each such run needs the user's authorization, under [AGENTS Safety](../AGENTS.md#this-project). Record no keys and no personal media paths.
+**Live services.** Keep checks against YouTube and Azure Speech out of the automated suite. Each such run needs the user's authorization, under [AGENTS Safety](../AGENTS.md#safety). Record no keys and no personal media paths.
 
 ## Open tasks
 
@@ -40,4 +40,4 @@ These items are outside the sequence:
 
 ## Deferred findings
 
-- `mutate.py` reads a `TypeError` that broken mutated code raises as a kill, so each kill's failure detail must be read. [T2](closed/T2.md), finding 5. Trigger: the shared tool can tell where an exception was raised, or an invalid kill reaches evidence.
+None.

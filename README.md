@@ -50,7 +50,7 @@ Sign in with `codex login` before using direct CLI review; [the review skill](.a
 - It mounts `WHISPER_MODELS_VOLUME` as the model cache, and `FIREFOX_PROFILE_DIR` read-only. Without these settings it keeps the development model cache and an empty profile volume.
 - It sets `WHISPERER_REAL_DATA=1`.
 - It keeps the development Redis volume. Tasks queued in the production stack stay there, and tasks submitted to the dev container's API stay in the development queue.
-- Opening it authorizes no agent run against real data or live services. Tests must still use only test-owned storage ([AGENTS.md](AGENTS.md#this-project)).
+- Opening it authorizes no agent run against real data or live services. Tests must still use only test-owned storage ([AGENTS.md](AGENTS.md#safety)).
 
 Both configurations are the same Compose project, so a switch between them recreates the containers. `docker compose down -v` in the dev container's project deletes its development volumes, including `dev_persist`.
 
@@ -177,7 +177,7 @@ The script runs these gates in order, and stops at the first failure:
 
 Tests run in random order through `pytest-randomly`; reproduce an ordering failure with the printed `--randomly-seed=<seed>`. For focused checks, use `pytest --no-cov` to avoid the aggregate coverage failure caused by selecting only part of the suite.
 
-[The test bootstrap](tests/conftest.py) owns temporary home, asset and model paths, synthetic settings and cleanup. Always start pytest in a fresh Python process. The bootstrap rejects earlier imports of the application's settings and repeated embedded `pytest.main()` calls. Tests must not reach external services, real models or host data, under [WORKFLOW.md](WORKFLOW.md#tests) and [AGENTS.md](AGENTS.md#this-project).
+[The test bootstrap](tests/conftest.py) owns temporary home, asset and model paths, synthetic settings and cleanup. Always start pytest in a fresh Python process. The bootstrap rejects earlier imports of the application's settings and repeated embedded `pytest.main()` calls. Tests must not reach external services, real models or host data, under [WORKFLOW.md](WORKFLOW.md#tests) and [AGENTS.md](AGENTS.md#tests).
 
 ## Operational Notes
 

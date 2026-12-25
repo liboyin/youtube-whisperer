@@ -301,7 +301,7 @@ A lock resolved against PyPI cannot be installed through the `PYPI_PROXY` mirror
 
 ### Development container
 
-The devcontainer is where agents work, so it never inherits the production mounts. Its default configuration starts the same services as production, against development-only storage. Real data is opt-in. The rules for agents inside either configuration live in [AGENTS](AGENTS.md#this-project).
+The devcontainer is where agents work, so it never inherits the production mounts. Its default configuration starts the same services as production, against development-only storage. Real data is opt-in. The rules for agents inside either configuration live in [AGENTS](AGENTS.md#environment).
 
 | ID | Accepted decision and rationale | Applies to |
 |---|---|---|
