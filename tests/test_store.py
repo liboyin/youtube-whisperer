@@ -397,7 +397,8 @@ def test_a_transcribed_job_is_done(store):
 def test_cancel_ends_what_no_service_has(store, state, after):
     """A job without a request ends at once, and a download goes on until the collector is finished."""
     job_id = bring_to(store, state)
-    assert store.cancel(job_id).state is after
+    job = store.cancel(job_id)
+    assert (job.state, job.srt_path) == (after, None)
 
 
 @pytest.mark.parametrize(('state', 'after'), [

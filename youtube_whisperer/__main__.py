@@ -4,6 +4,7 @@ One uvicorn process serves the API and runs the workflow loop, so there must nev
 server processes. The settings come from the environment (``config.Settings``).
 """
 
+import contextlib
 import logging
 import os
 import sys
@@ -11,7 +12,7 @@ from collections.abc import Mapping
 
 import uvicorn
 
-from youtube_whisperer.api import create_app
+from youtube_whisperer.api import Coordinator, create_app
 from youtube_whisperer.config import Settings, SettingsError
 
 __all__ = ['cli', 'main']
@@ -28,11 +29,18 @@ def main(environ: Mapping[str, str]) -> None:
     """
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
     settings = Settings.from_environ(environ)
-    uvicorn.run(
-        # workers=1 overrides an inherited WEB_CONCURRENCY, which would make uvicorn refuse an app instance.
-        create_app(settings), host=settings.host, port=settings.port, workers=1,
-        timeout_graceful_shutdown=REQUEST_SHUTDOWN_SECONDS, log_config=None,
+    # uvicorn first waits for open connections, and only then ends the application's lifespan. No job may be
+    # sent in between, because it can cost money. So the loop reads the flag that the signal sets at once.
+    app = create_app(
+        settings, lambda settings: Coordinator(settings, stop_requested=lambda: server.should_exit),
     )
+    server = uvicorn.Server(uvicorn.Config(
+        # workers=1 overrides an inherited WEB_CONCURRENCY. There must be exactly one workflow loop.
+        app, host=settings.host, port=settings.port, workers=1,
+        timeout_graceful_shutdown=REQUEST_SHUTDOWN_SECONDS, log_config=None,
+    ))
+    with contextlib.suppress(KeyboardInterrupt):  # uvicorn repeats Ctrl+C after its complete shutdown
+        server.run()
 
 
 def cli() -> None:

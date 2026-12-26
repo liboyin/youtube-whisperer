@@ -687,6 +687,27 @@ def test_stop_ends_the_run_after_the_open_requests(world):
     assert (world.state(other), world.state(second)) == (S.QUEUED, S.READY)
 
 
+def test_a_download_is_not_repeated_after_the_request_to_stop(world):
+    """The request can come while the coordinator looks for the job. The next start then repeats the download."""
+    asked = []
+    world.restart(stop_requested=lambda: bool(asked))
+    world.collector.answers['submit'] = Unclear('cut')
+    job_id = world.submit()
+    world.collect()
+
+    def ended(*_):
+        asked.append(True)
+        return Ended()
+
+    world.collector.answers |= {'unfinished': ended, 'submit': Accepted('c2')}
+    world.collect()
+    assert (world.state(job_id), len(world.collector.named('submit'))) == (S.DOWNLOADING, 1)
+    world.restart()
+    world.collector.answers['unfinished'] = Ended()
+    world.collect()
+    assert world.job(job_id).collector_job_id == 'c2'
+
+
 def test_a_wake_up_ends_the_pause(world):
     """A new job starts at once, although the lanes would pause for an hour."""
     world.restart(poll_seconds=3600)
@@ -760,7 +781,9 @@ def test_waiting_names_the_service_and_the_reason(world):
     assert waiting(world, video) == ('collector', 'The collector is down: ConnectError: refused')
     world.collector.answers |= {'health': UP, 'submit': Unclear('cut')}
     world.collect()
-    assert 'was lost' in waiting(world, video)[1]
+    assert waiting(world, video) == ('collector', (
+        'The collector has not confirmed the job yet. After a lost answer, the coordinator looks for the job'
+    ))
     world.collect()
     world.collector.answers['submit'] = Accepted('c1')
     world.collect()

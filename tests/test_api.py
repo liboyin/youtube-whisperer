@@ -187,8 +187,18 @@ def test_a_waiting_job_is_cancelled_at_once(api):
     job_id = api.accepted(path='a.mp4')['id']
     response = api.client.delete(f'/jobs/{job_id}')
     assert (response.status_code, response.json()['state'], response.json()['can']) == (200, 'cancelled', None)
+    assert response.json()['srt_path'] is None  # nobody has reported one
     response = api.client.delete(f'/jobs/{job_id}')
     assert response.status_code == 409 and 'already ended' in response.json()['detail']
+
+
+def test_a_cancelled_download_shows_the_captions_that_still_came(api):
+    """The collector has published the file, so the user may want to know it."""
+    job_id = api.accepted()['id']
+    api.store.begin_download(job_id)
+    api.client.delete(f'/jobs/{job_id}')
+    api.store.finish_download(job_id, MEDIA, Captions(SrtOrigin.DOWNLOADED, SRT, 'en', 'manual'))
+    assert (api.job(job_id)['state'], api.job(job_id)['srt_path']) == ('cancelled', SRT)
 
 
 def test_a_download_is_cancelling_until_it_ends(api):
@@ -329,6 +339,11 @@ def test_the_api_document_describes_an_entry_and_every_field(api):
     assert fields['transcriber']['enum'] == ['mac', 'cuda', 'azure']
     assert all(field.get('description') for field in fields.values())
     assert set(document['paths']) == {'/jobs', '/jobs/{job_id}', '/failures', '/failures/{job_id}', '/health'}
-    states = document['components']['schemas']['JobState']['enum']
-    assert states == [state.value for state in JobState]
+    schemas = document['components']['schemas']
+    assert schemas['JobState']['enum'] == [state.value for state in JobState]
+    undescribed = [
+        f'{name}.{field}' for name, schema in schemas.items() if 'ValidationError' not in name  # FastAPI's own
+        for field, shape in schema.get('properties', {}).items() if not shape.get('description')
+    ]
+    assert undescribed == []
     assert api.client.get('/docs').status_code == 200

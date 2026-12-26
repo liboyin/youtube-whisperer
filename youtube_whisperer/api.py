@@ -67,11 +67,13 @@ class Coordinator:
         clock: Returns the current time as epoch seconds.
         end_process: Ends the process after the loop has failed.
         fatal_pause: How long to wait before that, in seconds.
+        stop_requested: Whether the process has been told to end, which it learns before ``stop`` is called.
     """
 
     def __init__(
         self, settings: Settings, *, clock: Callable[[], float] = time.time,
         end_process: Callable[[], None] = _end_process, fatal_pause: float = FATAL_PAUSE_SECONDS,
+        stop_requested: Callable[[], bool] = lambda: False,
     ) -> None:
         """Open the database and prepare the clients. Call it on the event loop, whose thread owns the store."""
         initialize(settings.database)
@@ -82,7 +84,9 @@ class Coordinator:
         self._transcribers: Mapping[Transcriber, TranscriberClient] = {
             name: TranscriberClient(name, url) for name, url in settings.transcriber_urls.items()
         }
-        self.workflow = Workflow(self.store, self._collector, self._transcribers, clock)
+        self.workflow = Workflow(
+            self.store, self._collector, self._transcribers, clock, stop_requested=stop_requested,
+        )
         self._end_process = end_process
         self._fatal_pause = fatal_pause
         self._loop: asyncio.Task[None] | None = None

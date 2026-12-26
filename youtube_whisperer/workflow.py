@@ -88,11 +88,13 @@ class Workflow:
         transcribers: The clients of the transcribers that have an address.
         clock: Returns the current time as epoch seconds.
         poll_seconds: How long a lane waits between two rounds.
+        stop_requested: Whether the process has been told to end. No job is sent from then on, also before ``stop``.
     """
 
     def __init__(
         self, store: Store, collector: CollectorClient, transcribers: Mapping[Transcriber, TranscriberClient],
         clock: Callable[[], float], *, poll_seconds: float = POLL_SECONDS,
+        stop_requested: Callable[[], bool] = lambda: False,
     ) -> None:
         """Prepare the lanes. Nothing runs until ``run``."""
         self._store = store
@@ -101,8 +103,14 @@ class Workflow:
         self._clock = clock
         self._poll_seconds = poll_seconds
         self._wakes = {name: asyncio.Event() for name in (COLLECTOR, *self._transcribers)}
-        self._stopping = False
+        self._stopped = False
+        self._stop_requested = stop_requested
         self.observations: dict[str, Observation] = {}
+
+    @property
+    def _stopping(self) -> bool:
+        """Whether no further job may be sent."""
+        return self._stopped or self._stop_requested()
 
     def wake(self) -> None:
         """Start the next round of every lane at once, because a job has changed."""
@@ -111,7 +119,7 @@ class Workflow:
 
     def stop(self) -> None:
         """Let ``run`` end after the requests that are open now. No further job is sent."""
-        self._stopping = True
+        self._stopped = True
         self.wake()
 
     async def run(self) -> None:
@@ -198,7 +206,8 @@ class Workflow:
                 self._store.fail(job.id, 'Cancelled')
         elif current.state is JobState.DOWNLOADING:
             if isinstance(answer, Ended):
-                await self._send_download(job, video_id, repeated=True)
+                if not self._stopping:
+                    await self._send_download(job, video_id, repeated=True)
             else:
                 self._end(job, answer, COLLECTOR)
 
@@ -340,7 +349,7 @@ class Workflow:
         if seen.health.state is not HealthState.UP:
             return f'The {noun} is {seen.health.state}: {seen.health.reason}'
         if sent and not known:
-            return f'The answer of the {noun} was lost, so the coordinator looks for the job'
+            return f'The {noun} has not confirmed the job yet. After a lost answer, the coordinator looks for the job'
         if sent:
             return f'The {noun} works on the job'
         if service != COLLECTOR and any(

@@ -38,32 +38,33 @@ def no_inherited_settings(monkeypatch):
 
 def test_main_serves_one_process_at_the_configured_address():
     """The entry point builds the application from the settings and runs a single uvicorn server."""
-    with patch.object(testee.uvicorn, 'run') as run, patch.object(testee.logging, 'basicConfig'):
+    with patch.object(testee.uvicorn, 'Server') as server, patch.object(testee.logging, 'basicConfig'):
         testee.main(ENVIRON)
-    [app], options = run.call_args
-    assert app.state.settings.collector_url == 'http://collector.invalid'
-    assert (options['host'], options['port'], options['workers']) == ('127.0.0.1', 9123, 1)
-    assert options['timeout_graceful_shutdown'] == testee.REQUEST_SHUTDOWN_SECONDS
+    [config] = server.call_args.args
+    assert config.app.state.settings.collector_url == 'http://collector.invalid'
+    assert (config.host, config.port, config.workers) == ('127.0.0.1', 9123, 1)
+    assert config.timeout_graceful_shutdown == testee.REQUEST_SHUTDOWN_SECONDS
+    server.return_value.run.assert_called_once_with()
 
 
 def test_main_does_not_serve_with_invalid_settings():
     """A missing setting stops the service before it opens a port."""
-    with patch.object(testee.uvicorn, 'run') as run, patch.object(testee.logging, 'basicConfig'), \
+    with patch.object(testee.uvicorn, 'Server') as server, patch.object(testee.logging, 'basicConfig'), \
             pytest.raises(SettingsError):
         testee.main({})
-    run.assert_not_called()
+    server.assert_not_called()
 
 
 def test_the_command_exits_with_a_short_message_on_invalid_settings(capsys):
     """An operator sees the variable to fix, and no traceback."""
-    with patch.object(testee.uvicorn, 'run') as run, patch.object(testee.logging, 'basicConfig'), \
+    with patch.object(testee.uvicorn, 'Server') as server, patch.object(testee.logging, 'basicConfig'), \
             pytest.raises(SystemExit) as stopped:
         testee.cli()
     assert stopped.value.code == 2
     assert capsys.readouterr().err == (
         'youtube-whisperer: COORDINATOR_COLLECTOR_URL must hold the address of the collector\n'
     )
-    run.assert_not_called()
+    server.assert_not_called()
 
 
 def test_running_the_package_serves(monkeypatch):
@@ -72,9 +73,9 @@ def test_running_the_package_serves(monkeypatch):
         monkeypatch.setenv(name, value)
     # A fresh execution, as `python3 -m` performs; the imported module is restored afterwards.
     monkeypatch.delitem(sys.modules, 'youtube_whisperer.__main__')
-    with patch.object(testee.uvicorn, 'run') as run, patch.object(testee.logging, 'basicConfig'):
+    with patch.object(testee.uvicorn, 'Server') as server, patch.object(testee.logging, 'basicConfig'):
         runpy.run_module('youtube_whisperer', run_name='__main__')
-    run.assert_called_once()
+    server.return_value.run.assert_called_once_with()
 
 
 # The process
@@ -98,7 +99,9 @@ class Transcriber:
     def __init__(self):
         """Answer at once."""
         self.jobs, self.received, self.release = [], threading.Event(), threading.Event()
+        self.checked, self.healthy = threading.Event(), threading.Event()
         self.release.set()
+        self.healthy.set()
 
     def handler(self):
         """Return the request handler of this transcriber."""
@@ -116,6 +119,8 @@ class Transcriber:
 
             def do_GET(self):
                 if self.path == '/health':
+                    fake.checked.set()
+                    fake.healthy.wait(WAIT_SECONDS)
                     self.reply(200, {
                         'healthy': True, 'database': {'ok': True}, 'staging': {'ok': True, 'paused': False},
                         'engines': [{'name': 'mlx-whisper'}],
@@ -150,6 +155,7 @@ def transcriber(loopback_server):
     fake.url = loopback_server(fake.handler())
     yield fake
     fake.release.set()
+    fake.healthy.set()
 
 
 @pytest.fixture
@@ -188,6 +194,7 @@ def start(tmp_path, transcriber):
         wait_until(lambda: request('GET', '/health'), 'the coordinator to answer')
         return process, request
 
+    run.port = port
     yield run
     for process in processes:
         if process.poll() is None:
@@ -233,3 +240,22 @@ def test_sigterm_lets_an_open_submission_finish(start, transcriber, tmp_path):
     assert time.monotonic() - started < 10  # below Docker's stop grace of 20 s
     with Store(tmp_path / 'jobs.sqlite3', time.time) as store:
         assert store.get(result['job']['id']).transcriber_job_id == 't0'
+
+
+def test_no_job_is_sent_after_sigterm_while_a_connection_is_open(start, transcriber):
+    """The server waits for the connection before it ends the application. A paid job must not start in that time."""
+    transcriber.healthy.clear()
+    process, request = start()
+    assert transcriber.checked.wait(WAIT_SECONDS)  # the round is under way, and sends the job after the answer
+    [result] = request('POST', '/jobs', [FILE])
+    assert result['accepted']
+    with socket.create_connection(('127.0.0.1', start.port), WAIT_SECONDS) as unfinished:
+        unfinished.sendall(b'POST /jobs HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\n[')
+        assert request('GET', '/health')
+        process.send_signal(signal.SIGTERM)
+        time.sleep(0.5)  # the shutdown must be under way, and nothing outside the process shows that
+        transcriber.healthy.set()
+        time.sleep(0.5)  # only time can show that nothing is sent
+        assert process.poll() is None  # the connection still holds the shutdown back
+    process.wait(WAIT_SECONDS)
+    assert transcriber.jobs == []

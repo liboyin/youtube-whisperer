@@ -464,7 +464,8 @@ class Store:
             if job.state in _ENDED:
                 raise NotPossibleError(f'The job has already ended as {job.state}')
             if job.state in (JobState.QUEUED, JobState.READY):
-                self._update(connection, job, state=JobState.CANCELLED)
+                # No service has reported an SRT, so the path was only a reservation.
+                self._update(connection, job, state=JobState.CANCELLED, srt_path=None)
             elif give_up:
                 service = 'transcriber' if job.state is JobState.TRANSCRIBING else 'collector'
                 self._update(connection, job, state=JobState.FAILED, error=(

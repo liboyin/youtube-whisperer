@@ -55,7 +55,7 @@ class CaptionsResponse(_Response):
 class JobResponse(_Response):
     """One job. Paths are relative to the staging root, and repeat what the services reported."""
 
-    id: str
+    id: str = Field(description="The job's ID, for the other endpoints.")
     state: JobState = Field(description=(
         '`queued`: waits for the collector. `downloading`: at the collector. `ready`: waits for its transcriber. '
         '`transcribing`: at the transcriber. `cancelling`: cancelled, while the collector still finishes. '
@@ -66,19 +66,21 @@ class JobResponse(_Response):
         'What `DELETE /jobs/{id}` can do. `give_up` needs `?give_up=true`, and the service can still finish the job.'
     ))
     url: str | None = Field(description='The video, for a job that started with a URL.')
-    language: str
-    transcriber: str
-    ignore_captions: bool
+    language: str = Field(description='The language that is spoken.')
+    transcriber: str = Field(description='The machine that the job names.')
+    ignore_captions: bool = Field(description='Whether captions of YouTube are skipped.')
     media_path: str | None = Field(description='The media file, once it is known.')
     srt_path: str | None = Field(description='The SRT, once a service has reported it.')
     srt_origin: SrtOrigin | None = Field(description=(
         'Where the SRT of a `done` job came from. An `existing` one was there before, in an unknown language.'
     ))
-    captions: CaptionsResponse
+    captions: CaptionsResponse = Field(description=(
+        'What the collector reported about captions. All null without a report.'
+    ))
     error: str | None = Field(description='Why a `failed` job failed.')
-    created_at: datetime
-    updated_at: datetime
-    finished_at: datetime | None
+    created_at: datetime = Field(description='When the job was submitted, in UTC.')
+    updated_at: datetime = Field(description='When the job last changed.')
+    finished_at: datetime | None = Field(description='When the job ended.')
 
     @classmethod
     def of(cls, job: Job, waiting: Waiting | None) -> Self:
@@ -104,7 +106,7 @@ class JobResponse(_Response):
 class EntryResult(_Response):
     """The answer to one entry, at the position of the entry."""
 
-    accepted: bool
+    accepted: bool = Field(description='Whether a job was created.')
     job: JobResponse | None = Field(description='The new job, if the entry was accepted.')
     reason: str | None = Field(description='Why the entry was refused.')
 
@@ -112,14 +114,14 @@ class EntryResult(_Response):
 class JobList(_Response):
     """Jobs in the order of their submission."""
 
-    jobs: list[JobResponse]
+    jobs: list[JobResponse] = Field(description='The jobs.')
 
 
 class DatabaseHealth(_Response):
     """Whether the job records can be read and written."""
 
-    ok: bool
-    error: str | None
+    ok: bool = Field(description='Whether the database works.')
+    error: str | None = Field(description='The error of the database, if it does not.')
 
 
 class ServiceHealth(_Response):
@@ -129,19 +131,19 @@ class ServiceHealth(_Response):
         '`paused`: it does not see the share. `unhealthy`: it answers, but reports a problem or runs the wrong engine. '
         '`down`: it does not answer. `unknown`: not checked since the start.'
     ))
-    reason: str | None
+    reason: str | None = Field(description='Why the service is not up.')
     warnings: list[str] = Field(description='Warnings of the service, such as those about expired YouTube cookies.')
-    checked_at: datetime | None
-    checked_seconds_ago: float | None
+    checked_at: datetime | None = Field(description='When the coordinator last checked the service, in UTC.')
+    checked_seconds_ago: float | None = Field(description='How old that observation is.')
 
 
 class HealthResponse(_Response):
     """The coordinator's own health, and that of each configured service. 200 and 503 carry the same body."""
 
     healthy: bool = Field(description='Whether the coordinator itself works. A problem of a service does not count.')
-    database: DatabaseHealth
+    database: DatabaseHealth = Field(description='The job records.')
     loop_running: bool = Field(description='Whether the loop runs that moves the jobs.')
-    services: dict[str, ServiceHealth]
+    services: dict[str, ServiceHealth] = Field(description='The collector, and each transcriber that has an address.')
 
 
 def _time(seconds: float) -> datetime:
