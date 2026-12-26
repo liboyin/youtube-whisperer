@@ -46,7 +46,7 @@ Sign in with `codex login` before you use the direct CLI review, and with `gh au
 **Storage.**
 
 - The container needs no `.env` file. No address of a real service from `.env` reaches it.
-- An empty `dev_assets` volume hides the folder `assets/`, which is the default media library of the old system.
+- The development-only volume `dev_assets` hides the folder `assets/`, which is the default media library of the old system.
 - It has a `dev_db` volume for a development database, and a `dev_persist` volume at `/home/ubuntu/persist`. `docker compose down -v` in its project deletes both, with any sibling checkout that you keep under `/home/ubuntu/persist`.
 - Its Compose project is `youtube-whisperer-dev`. It publishes no port, so it can run beside the coordinator and the old system.
 

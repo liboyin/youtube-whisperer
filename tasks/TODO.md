@@ -52,4 +52,4 @@ These items are outside the sequence:
 
 ## Deferred findings
 
-None.
+- `config.py` accepts an IPv6 scope with a space, and a host name of more than 253 characters. Deferred by [T10](closed/T10.md#review), because such an address fails visibly at the first request. Revisit trigger: [T12](open/T12.md) uses the addresses.
