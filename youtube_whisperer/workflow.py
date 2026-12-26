@@ -49,7 +49,7 @@ POLL_SECONDS = 5.0
 """How long a lane waits between two rounds. A submission or a cancellation wakes it earlier."""
 
 SEARCH_SECONDS = 60.0
-"""The least time between the first search that finds nothing and the one that ends the job."""
+"""The least time between the end of the first search that finds nothing and the start of the one that ends the job."""
 
 
 @dataclass(frozen=True)
@@ -172,14 +172,28 @@ class Workflow:
             ))
         elif job.state is JobState.DOWNLOADING and not accepts_work:
             return
-        elif isinstance(await self._collector.unfinished(job.video_id), Ended):
-            # The answer to the submission was lost. The collector can have the job, so wait until it has
-            # none for this video. A repeat then finds the files that exist (decision C46 of the collector).
-            current = self._store.get(job.id)
-            if current is not None and current.state is JobState.CANCELLING:
+        else:
+            await self._recover_download(job, job.video_id)
+
+    async def _recover_download(self, job: Job, video_id: str) -> None:
+        """Continue a download whose submission had no answer. The collector can have the job.
+
+        Wait until the collector has no job for the video. A repeat then finds the files that exist
+        (decision C46 of the collector). A job that is being cancelled ends then.
+        """
+        answer = await self._collector.unfinished(video_id)
+        current = self._store.get(job.id)  # the user can have acted meanwhile
+        if current is None:
+            return
+        if current.state is JobState.CANCELLING:
+            # Without a readable answer the collector can still work on the video, so it stays reserved.
+            if isinstance(answer, Ended):
                 self._store.fail(job.id, 'Cancelled')
-            elif current is not None and current.state is JobState.DOWNLOADING:
-                await self._send_download(job, job.video_id, repeated=True)
+        elif current.state is JobState.DOWNLOADING:
+            if isinstance(answer, Ended):
+                await self._send_download(job, video_id, repeated=True)
+            else:
+                self._end(job, answer, COLLECTOR)
 
     async def _send_download(self, job: Job, video_id: str, *, repeated: bool) -> None:
         """Submit a download whose intent is already saved.
@@ -254,12 +268,14 @@ class Workflow:
             else:
                 self._end(job, answer, job.transcriber)
             return
+        # An answer can take long, and it shows the list as it was when the search began.
+        asked_at = self._clock()
         match await client.find(job.media_path, job.submission_id):
             case Accepted(job_id):
                 self._store.transcription_accepted(job.id, job_id)
             case NotFound():
                 missed_at = self._store.search_missed(job.id)
-                if missed_at is not None and self._clock() - missed_at >= SEARCH_SECONDS:
+                if missed_at is not None and asked_at - missed_at >= SEARCH_SECONDS:
                     self._end(job, UnknownJob(), job.transcriber)
             case Unexpected() as found:
                 self._end(job, found, job.transcriber)
@@ -324,6 +340,10 @@ class Workflow:
             other.transcriber is job.transcriber for other in self._store.jobs(JobState.TRANSCRIBING)
         ):
             return f'The {noun} has another job'
+        if service != COLLECTOR and next(
+            other.id for other in self._store.jobs(JobState.READY) if other.transcriber is job.transcriber
+        ) != job.id:
+            return f'An earlier job goes to the {noun} first'
         return f'The next round sends the job to the {noun}'
 
 

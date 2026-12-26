@@ -370,6 +370,27 @@ def test_a_job_that_two_searches_miss_ends_as_unknown(world):
     assert len(world.transcribers[AZURE].named('submit')) == 1
 
 
+def test_a_slow_search_counts_from_its_start(world):
+    """An answer that took long shows an old list, so it must not serve as the second search."""
+    azure = world.transcribers[AZURE]
+    azure.answers['submit'] = Unclear('ReadTimeout')
+    job_id = world.submit(AZURE, path='a.mp4')
+    world.transcribe(AZURE)
+    world.transcribe(AZURE)
+    world.now += testee.SEARCH_SECONDS - 5
+
+    def slow(*_):
+        world.now += 6
+        return NotFound()
+
+    azure.answers['find'] = slow
+    world.transcribe(AZURE)
+    assert world.state(job_id) is S.TRANSCRIBING
+    azure.answers['find'] = Accepted('t7')
+    world.transcribe(AZURE)
+    assert world.job(job_id).transcriber_job_id == 't7'
+
+
 @pytest.mark.parametrize('answers', [{'health': DOWN}, {'health': WRONG_ENGINE}, {'find': Unavailable('ReadTimeout')}])
 def test_a_job_never_ends_as_unknown_while_its_transcriber_gives_no_answer(world, answers):
     """A sleeping machine can still hold the job, however long it sleeps."""
@@ -406,6 +427,27 @@ def test_a_download_with_a_lost_answer_is_sent_again_only_when_nothing_runs(worl
     world.collect()
     assert len(world.collector.named('submit')) == 2
     assert world.job(job_id).collector_job_id == 'c2'
+
+
+def test_a_list_that_cannot_be_read_fails_the_download(world):
+    """The contract of the collector is broken, so waiting would reserve the video for ever without a reason."""
+    world.collector.answers |= {'submit': Unclear('cut'), 'unfinished': Unexpected('no list')}
+    job_id = world.submit()
+    world.collect()
+    world.collect()
+    assert world.state(job_id) is S.FAILED and 'no list' in world.job(job_id).error
+    assert len(world.collector.named('submit')) == 1
+
+
+@pytest.mark.parametrize('answer', [Unexpected('no list'), Unavailable('ReadTimeout')])
+def test_a_cancelled_download_keeps_its_video_without_a_readable_list(world, answer):
+    """The collector can still publish files for the video. The user can give the job up."""
+    world.collector.answers |= {'submit': Unclear('cut'), 'unfinished': answer}
+    job_id = world.submit()
+    world.collect()
+    world.store.cancel(job_id)
+    world.collect()
+    assert world.state(job_id) is S.CANCELLING
 
 
 def test_a_failed_repeat_does_not_take_the_first_attempt_back(world):
@@ -699,6 +741,8 @@ def test_waiting_names_the_service_and_the_reason(world):
     world.store.fail(first, 'broken')
     assert waiting(world, first) is None
     assert waiting(world, second) == ('mac', 'The next round sends the job to the transcriber mac')
+    third = world.submit(path='c.mp4')
+    assert waiting(world, third) == ('mac', 'An earlier job goes to the transcriber mac first')
 
 
 def test_a_job_whose_transcriber_lost_its_address_waits(world):
