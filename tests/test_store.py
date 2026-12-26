@@ -1,5 +1,6 @@
 """Tests for the job store (DESIGN "State and recovery")."""
 
+import functools
 import sqlite3
 import threading
 from contextlib import closing
@@ -297,6 +298,10 @@ def test_a_late_conflict_fails_only_the_video(store, captions):
     assert (job.state, job.media_path) == (S.FAILED, 'clip.mp4')
     assert holder.id in job.error and 'clip.srt' in job.error
     assert store.get(holder.id) == holder
+    # The other job then settles the failure, because the SRT exists.
+    store.begin_transcription(holder.id)
+    store.finish_transcription(holder.id, 'clip.srt', testee.SrtOrigin.TRANSCRIBED)
+    assert store.get(job_id) is None
 
 
 @pytest.mark.parametrize('end', [
@@ -474,57 +479,97 @@ def test_a_late_answer_for_a_cleared_job_is_ignored(store):
         assert not answer(store, job_id)
 
 
-def test_exactly_one_of_a_cancellation_and_a_send_wins(db_path, clock):
+def run_together(owned_threads, *targets):
+    """Run each target in its own thread, started at one moment, and wait until all have ended."""
+    start = threading.Barrier(len(targets))
+
+    def at_once(target):
+        start.wait(10)
+        target()
+
+    threads = [
+        owned_threads.start(functools.partial(at_once, target), stop=start.abort) for target in targets
+    ]
+    for thread in threads:
+        thread.join(30)
+    assert not any(thread.is_alive() for thread in threads)
+
+
+def test_exactly_one_of_a_cancellation_and_a_send_wins(db_path, clock, owned_threads):
     """Two threads with their own connections race for one ready job, many times."""
-    results = []
+    outcome = {}
+
+    def send(job_id):
+        with testee.Store(db_path, clock) as own:
+            outcome['sent'] = own.begin_transcription(job_id) is not None
+
+    def cancel(job_id):
+        with testee.Store(db_path, clock) as own:
+            try:
+                outcome['cancelled'] = own.cancel(job_id) is not None
+            except testee.NotPossibleError:
+                outcome['cancelled'] = False
+
     with testee.Store(db_path, clock) as store:
         for number in range(40):
             job_id = submit(store, file(f'{number}.mp4')).id
-            start = threading.Barrier(2)
-
-            def send(job_id=job_id, start=start):
-                with testee.Store(db_path, clock) as own:
-                    start.wait(10)
-                    results.append(('sent', own.begin_transcription(job_id) is not None))
-
-            def cancel(job_id=job_id, start=start):
-                with testee.Store(db_path, clock) as own:
-                    start.wait(10)
-                    try:
-                        results.append(('cancelled', own.cancel(job_id) is not None))
-                    except testee.NotPossibleError:
-                        results.append(('cancelled', False))
-
-            threads = [threading.Thread(target=target) for target in (send, cancel)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join(30)
-            assert not any(thread.is_alive() for thread in threads)
-            outcome = dict(results[-2:])
+            outcome.clear()
+            run_together(owned_threads, functools.partial(send, job_id), functools.partial(cancel, job_id))
             assert sorted(outcome.values()) == [False, True], outcome
             assert store.get(job_id).state is (S.TRANSCRIBING if outcome['sent'] else S.CANCELLED)
             if outcome['sent']:
                 store.cancel(job_id, give_up=True)
 
 
-def test_two_simultaneous_submissions_create_one_job(db_path, clock):
+def test_two_simultaneous_submissions_create_one_job(db_path, clock, owned_threads):
     """The check and the insertion are one transaction."""
     results = []
-    start = threading.Barrier(2)
 
     def run():
         with testee.Store(db_path, clock) as own:
-            start.wait(10)
             results.extend(own.submit([video()]))
 
-    threads = [threading.Thread(target=run) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(30)
-    assert not any(thread.is_alive() for thread in threads)
+    run_together(owned_threads, run, run)
     assert sorted(type(result).__name__ for result in results) == ['Conflict', 'Job']
+
+
+def restart(db_path, clock):
+    """Open the database as a new process does."""
+    testee.initialize(db_path)
+    return testee.Store(db_path, clock)
+
+
+def test_a_restart_never_makes_an_unanswered_transcription_ready(db_path, clock):
+    """The process can end right after the intent. The request can have left, so only a search may follow."""
+    with testee.Store(db_path, clock) as store:
+        job_id = submit(store, file('a.mp4')).id
+        label = store.begin_transcription(job_id)
+    with restart(db_path, clock) as store:
+        job = store.get(job_id)
+        assert (job.state, job.submission_id, job.transcriber_job_id) == (S.TRANSCRIBING, label, None)
+        assert store.begin_transcription(job_id) is None
+        first = store.search_missed(job_id)
+    clock.now += 90
+    with restart(db_path, clock) as store:
+        assert store.search_missed(job_id) == first
+        assert store.begin_transcription(job_id) is None
+        with pytest.raises(testee.NotPossibleError):
+            store.cancel(job_id)
+        assert store.get(job_id).submission_id == label
+
+
+@pytest.mark.parametrize('cancelled', [False, True])
+def test_a_restart_keeps_an_unanswered_download(db_path, clock, cancelled):
+    """The collector can have the job, so the video stays reserved and a cancellation stays one."""
+    with testee.Store(db_path, clock) as store:
+        job_id = submit(store, video()).id
+        store.begin_download(job_id)
+        if cancelled:
+            store.cancel(job_id)
+    with restart(db_path, clock) as store:
+        job = store.get(job_id)
+        assert (job.state, job.collector_job_id) == (S.CANCELLING if cancelled else S.DOWNLOADING, None)
+        assert store.submit([video()]) == [testee.Conflict(job_id)]
 
 
 @pytest.mark.parametrize('state', [*ACTIVE, *ENDED])
@@ -532,8 +577,7 @@ def test_every_state_survives_a_restart(db_path, clock, state):
     """A new process finds each job exactly as the last write left it."""
     with testee.Store(db_path, clock) as store:
         job = store.get(bring_to(store, state))
-    testee.initialize(db_path)
-    with testee.Store(db_path, clock) as reopened:
+    with restart(db_path, clock) as reopened:
         assert reopened.jobs() == [job]
 
 

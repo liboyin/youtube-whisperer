@@ -371,7 +371,7 @@ class Store:
             if holder is not None:
                 return self._update(
                     connection, job, state=JobState.FAILED, error=f'Job {holder} has already reserved {output}',
-                    **reported,
+                    srt_path=output, **reported,  # the path lets the success of the other job clear this failure
                 )
             if captions.origin is None:
                 return self._update(connection, job, state=JobState.READY, srt_path=output, **reported)
