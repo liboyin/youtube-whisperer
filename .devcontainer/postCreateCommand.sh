@@ -4,8 +4,7 @@ set -euo pipefail
 # PYPI_PROXY, so no Python dependencies are installed here. Confirm that uv.lock still matches
 # pyproject.toml: --offline keeps this check off the network, and nothing here rewrites the
 # lock, because refreshing it is a deliberate scripts/update-dependencies.sh. An up-to-date lock is
-# confirmed from the files alone; a stale one fails, with uv's message about being unable to
-# fetch the git dependency offline.
+# confirmed from the files alone; a stale one fails.
 if ! uv lock --check --offline; then
     echo "postCreateCommand: uv.lock does not match pyproject.toml; run 'uv lock' and then 'uv sync --locked'" >&2
     exit 1
@@ -24,6 +23,8 @@ sudo chown ubuntu:ubuntu /workspaces
 curl -fsSL https://claude.ai/install.sh | bash
 # Install standalone Codex for direct CLI review, without prompting or launching a session.
 curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh
-# Both installers use this directory; this non-interactive shell has not picked it up. No later
-# step needs it now: the export only lets a step added after the installers run claude or codex.
+# Install the Antigravity CLI.
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+# The installers use this directory; this non-interactive shell has not picked it up. No later
+# step needs it now: the export only lets a step added after the installers run the CLIs.
 export PATH="$HOME/.local/bin:$PATH"

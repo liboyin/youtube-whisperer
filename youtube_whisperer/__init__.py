@@ -1,1 +1,1 @@
-"""Download YouTube media and captions, and transcribe audio with Whisper or Azure Speech."""
+"""Coordinate video downloads and transcriptions across separate services, as a LAN-only HTTP service."""

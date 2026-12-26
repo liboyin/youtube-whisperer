@@ -51,11 +51,12 @@ def test_post_create_prepares_state_and_changes_only_the_workspace_parent(run_sh
     assert list(workspace.iterdir()) == []
 
 
-def test_both_devcontainers_use_the_hook_without_a_shared_tools_bind_mount():
-    """Both variants run the creation hook, and neither mounts a host checkout of the shared tools."""
-    for name in ('devcontainer.json', 'real-data/devcontainer.json'):
-        text = '\n'.join(line for line in (DEVCONTAINER / name).read_text().splitlines()
-                         if not line.lstrip().startswith('//'))
-        config = json.loads(text)
-        assert config['postCreateCommand'].endswith('./.devcontainer/postCreateCommand.sh')
-        assert all('agent-workflow-common' not in mount for mount in config['mounts'])
+def test_the_dev_container_runs_the_executable_hook_and_mounts_no_host_data():
+    """The hook starts directly, and only the workspace and the Git configuration come from the host."""
+    text = '\n'.join(line for line in (DEVCONTAINER / 'devcontainer.json').read_text().splitlines()
+                     if not line.lstrip().startswith('//'))
+    config = json.loads(text)
+    assert config['postCreateCommand'] == './.devcontainer/postCreateCommand.sh'
+    assert stat.S_IMODE((DEVCONTAINER / 'postCreateCommand.sh').stat().st_mode) & 0o100
+    sources = sorted(mount.split(',')[0] for mount in config['mounts'])
+    assert sources == ['source=${localEnv:HOME}/.gitconfig', 'source=${localWorkspaceFolder}']

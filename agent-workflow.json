@@ -19,7 +19,7 @@
   "dispatch": {
     "model": "gpt-6.2-sol",
     "effort": "high",
-    "safety": "Never contact YouTube, Azure Speech or a real Redis server, never load a real Whisper model, and never use .env, the browser profile, the media library or the host model cache."
+    "safety": "Never contact a real youtube-collector, media-transcriber, YouTube or Azure Speech, never start the old system, and never use .env, the production database, the browser profile or the media library."
   },
   "sync": {
     "version": "v5.8.0",

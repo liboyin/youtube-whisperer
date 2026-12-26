@@ -5,50 +5,45 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "youtube-whisperer"
 version = "0.0.1"
-description = "Download video and run speech recognition"
-requires-python = ">=3.12"
+description = "Coordinate video downloads and transcriptions across separate services"
+requires-python = ">=3.14"
 authors = [
   {name = "Libo Yin", email = "liboyin830@gmail.com"}
 ]
 dependencies = [
-  "azure-cognitiveservices-speech",
-  "ctranslate2",
-  "fastapi[standard]",
-  "faster-whisper",
-  "ffmpeg-python",
-  "more-itertools",
-  "pathlib-extensions@git+https://github.com/liboyin/pathlib-extensions.git",
-  "redis",
-  "requests",
-  "soundfile",
-  "youtube-transcript-api",
-  "yt-dlp[default]",
+  "fastapi",
+  "uvicorn",
 ]
 
 [dependency-groups]
 dev = [
-  "ipython",
+  "httpx2",
   "mypy",
   "pytest",
   "pytest-cov",
-  "pytest-mock",
   "pytest-randomly",
-  "pyyaml",
   "ruff",
 ]
 
 [tool.mypy]
 check_untyped_defs = true
 disallow_untyped_defs = true
-ignore_missing_imports = true
 strict_optional = true
 warn_redundant_casts = true
 warn_unused_configs = true
 warn_unused_ignores = true
+# Missing imports are errors, so a misspelt module or a missing stub fails the gate. Packages that
+# ship no type information get a narrow override when the application first imports them; adding
+# one earlier makes warn_unused_configs report an unused section on every run.
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=youtube_whisperer --cov-report=term-missing --cov-fail-under=90"
+addopts = "--strict-markers --cov=youtube_whisperer --cov-report=term-missing --cov-fail-under=90"
+# AGENTS.md requires new warnings to be resolved, so any warning fails its test; a test that
+# expects one asserts it with pytest.warns, and an accepted tooling warning needs a narrow,
+# commented filter here.
+filterwarnings = ["error"]
+xfail_strict = true
 
 [tool.coverage.run]
 branch = true
@@ -58,7 +53,7 @@ include = ["youtube_whisperer*"]
 
 [tool.ruff]
 line-length = 120
-# agent-workflow-common lints the synced tools under its own rules.
+# agent-workflow-common lints the synced tools under its own rules (.agents/README.md).
 extend-exclude = [".agents"]
 
 [tool.ruff.lint]

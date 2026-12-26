@@ -4,13 +4,13 @@ This file names the review focus areas and the scratch-copy safety rules of this
 
 ## Focus areas
 
-- Redis stream and consumer-group semantics.
-- The order of acknowledgement and dead-lettering.
-- The recovery of pending and stranded tasks.
-- Atomic publication of media and subtitle files, and the overwrite policy.
-- The ownership of resources and of concurrent work.
-- Paths in the media library and the model cache.
-- Failure handling for yt-dlp, captions, Whisper and Azure Speech.
+- SQLite transactions, and the uniqueness and retention rules of jobs.
+- The point at which a job counts as sent, and the handling of unclear answers.
+- Races between a cancellation, giving up a job and the workflow loop.
+- Restart recovery at every step of a job.
+- The independence of the services: one that is silent must not delay the others.
+- The assumptions about the HTTP contracts of the collector and the transcriber.
+- Unexpected cost, such as a second Azure transcription.
 
 ## Risk appetite
 
@@ -24,5 +24,5 @@ Classify findings against realistic use of this project:
 
 - A scratch copy does not isolate settings, services or host data. The safety rules of [AGENTS.md](../AGENTS.md) apply to every scratch run.
 - An invalid hostname, synthetic credentials or temporary settings do not prevent a network attempt.
-- A mutant that weakens a guard removes that guard's protection. Its probes MUST target destinations that reach nothing, as the [external-service conventions](../tests/README.md#external-services) describe.
-- A mutant MUST NOT reach a real Redis server, a real Whisper model, the media library or any path that the test does not own.
+- A mutant that weakens a guard removes that guard's protection. Its probes MUST target destinations that reach nothing, as the [network conventions](../tests/README.md#network) describe.
+- A mutant MUST NOT reach a real collector, a real transcriber or any path that the test does not own.

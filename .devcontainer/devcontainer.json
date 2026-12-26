@@ -1,12 +1,11 @@
 {
-    // Development-only storage; real-data/devcontainer.json is the opt-in configuration that
-    // mounts the real media library, model cache and Firefox profile (DESIGN decision D54). Keep
-    // the two files in step.
+    // Development-only storage. The coordinator mounts no real host data, so there is no second
+    // configuration for it.
     "name": "youtube-whisperer",
     "dockerComposeFile": [
         "../docker-compose.yaml",
-        // builds the app service from the Dockerfile's dev target and replaces every service's
-        // production mounts with development-only volumes
+        // builds the app service from the Dockerfile's dev target and replaces the production
+        // mount and settings with development-only ones
         "docker-compose.devcontainer.yaml"
     ],
     "service": "app",

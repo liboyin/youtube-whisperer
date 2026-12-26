@@ -1,36 +1,47 @@
+# The coordinator's Compose project. It differs from the project of the old system, which had no
+# name here and took its folder's name (youtube-whisperer), so a command in this folder never
+# replaces the old containers or attaches the old Redis volume (DESIGN "Switch-over"). The dev
+# container's override sets its own name.
+name: youtube-whisperer-coordinator
+
 services:
   app:
-    extends:
-      file: docker-compose.cpu.yaml
-      service: app
+    build:
+      context: .
+      # The service runs the lean image; the dev container overrides it to the `dev` target
+      # (.devcontainer/docker-compose.devcontainer.yaml).
+      target: runtime
+      additional_contexts:
+        # Shared apt, uv and gh install scripts, pinned to a version tag. Set BUILD_COMMON_CONTEXT in
+        # .env to a local clone to build offline, or to test a change to the helpers before it
+        # is tagged.
+        build_common: "${BUILD_COMMON_CONTEXT:-https://github.com/liboyin/docker-build-common.git#v1.3.0}"
+      args:
+        # Optional caching proxies. Default to empty (direct internet); set in .env to use a proxy.
+        APT_PROXY: ${APT_PROXY:-}
+        PYPI_PROXY: ${PYPI_PROXY:-}
+    init: true
+    # One process serves the API and runs the workflow loop; never add server workers.
+    command: ["python3", "-m", "youtube_whisperer"]
+    # Only the variables that are named here reach the container. There is no env_file, so nothing
+    # else in .env, such as a key that the old system used, can enter it.
     environment:
-      WHISPER_USE_CUDA: '1'
-    runtime: nvidia
-
-  whisper_worker:
-    extends:
-      file: docker-compose.cpu.yaml
-      service: whisper_worker
-    environment:
-      WHISPER_USE_CUDA: '1'
-    runtime: nvidia
-
-  youtube_worker:
-    extends:
-      file: docker-compose.cpu.yaml
-      service: youtube_worker
-
-  azure_worker:
-    extends:
-      file: docker-compose.cpu.yaml
-      service: azure_worker
-
-  redis:
-    extends:
-      file: docker-compose.cpu.yaml
-      service: redis
+      COORDINATOR_DATABASE: /var/lib/youtube-whisperer/coordinator.sqlite3
+      # The addresses of the services, as this container reaches them. `localhost` is the container
+      # itself. A transcriber without an address is not available.
+      COORDINATOR_COLLECTOR_URL: ${COORDINATOR_COLLECTOR_URL:-}
+      COORDINATOR_MAC_URL: ${COORDINATOR_MAC_URL:-}
+      COORDINATOR_CUDA_URL: ${COORDINATOR_CUDA_URL:-}
+      COORDINATOR_AZURE_URL: ${COORDINATOR_AZURE_URL:-}
+    # LAN-only and unauthenticated (DESIGN decision D5): publish only on a trusted network. The
+    # default avoids 8000, which the two services use, and 8001, which the old system uses.
+    ports:
+      - "${COORDINATOR_HOST_PORT:-8002}:8000"
+    restart: unless-stopped
+    volumes:
+      # The job records. A named volume, so they survive the container. `docker compose down -v`
+      # deletes it.
+      - coordinator_db:/var/lib/youtube-whisperer
 
 volumes:
-  redis_vol:
-  whisper_models:
-  firefox_profile:
+  coordinator_db:

@@ -1,172 +1,191 @@
-"""Suite-wide isolation with synthetic settings and owned temporary paths, plus shared probe fixtures."""
+"""Fixtures that guard every test against external connections and process exits, and own its threads and servers."""
 
-import atexit
 import os
-import sys
-from contextlib import ExitStack, contextmanager
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from unittest.mock import patch
+import threading
+from collections.abc import Callable, Iterator
+from http.server import ThreadingHTTPServer
 
+import network_guard
 import pytest
 
-# Explicit compatibility-resource access or helper calls can resolve configuration during
-# collection. Establish owned values first, then restore the inherited process environment.
-if any(name in sys.modules for name in ('youtube_whisperer.config', 'youtube_whisperer.utils')):
-    raise pytest.UsageError(
-        'Run tests in a fresh Python process; application settings were imported before test isolation.'
-    )
-_bootstrap_cleanup = ExitStack()
-atexit.register(_bootstrap_cleanup.close)
-try:
-    _bootstrap_root = Path(_bootstrap_cleanup.enter_context(TemporaryDirectory(prefix='youtube-whisperer-tests-')))
-    _bootstrap_env = _bootstrap_cleanup.enter_context(pytest.MonkeyPatch.context())
-    _synthetic_values = {
-        'HOME': str(_bootstrap_root),
-        'WHISPER_ASSETS_DIR': str(_bootstrap_root / 'assets'),
-        'WHISPER_MODELS_DIR': str(_bootstrap_root / 'models'),
-        'WHISPER_USE_CUDA': 'false',
-        'WHISPER_MODEL': 'test-model',
-        'REDIS_HOST': 'queue.test.invalid',
-        'REDIS_PORT': '6389',
-        'WORKER_SLOT_ID': 'test-slot',
-        'WORKER_ROLE': 'whisper',
-        'WORKER_CLAIM_MIN_IDLE_SECONDS': '17',
-    }
-    _removed_names = (
-        'AZURE_SPEECH_API_KEY',
-        'AZURE_SERVICE_REGION',
-        'ASSETS_DIR',
-        'FIREFOX_PROFILE_DIR',
-        'WHISPER_MODELS_VOLUME',
-    )
-    _controlled_names = {name.lower() for name in (*_synthetic_values, *_removed_names)}
-    # Pydantic normalizes case. Reverse deletion preserves alias precedence during undo.
-    for name in reversed(tuple(os.environ)):
-        if name.lower() in _controlled_names:
-            _bootstrap_env.delenv(name)
-    for name, value in _synthetic_values.items():
-        _bootstrap_env.setenv(name, value)
-except BaseException:
-    _bootstrap_cleanup.close()
-    atexit.unregister(_bootstrap_cleanup.close)
-    raise
+JOIN_SECONDS = 10.0
 
 
-def pytest_unconfigure(config):
-    """Restore inherited environment and remove the collection-owned directory."""
-    _bootstrap_cleanup.close()
-    atexit.unregister(_bootstrap_cleanup.close)
+class NetworkRefusals:
+    """The connections and lookups the network guard refused during one test."""
+
+    def __init__(self) -> None:
+        """Start with none."""
+        self._messages: list[str] = []
+
+    def report(self, message: str) -> None:
+        """Record one refusal; called from any thread the test runs."""
+        self._messages.append(message)
+
+    def take(self) -> list[str]:
+        """Return the refusals so far and forget them, for a test that makes them on purpose.
+
+        Call it in a ``finally`` when an assertion can fail before it: refusals left untaken also fail the
+        test at teardown, and that second failure hides the first.
+        """
+        messages, self._messages[:] = self._messages[:], []
+        return messages
+
+
+@pytest.fixture(autouse=True)
+def network_refusals() -> Iterator[NetworkRefusals]:
+    """Guard each test against connections and lookups beyond loopback, then fail it if any was attempted.
+
+    The guard raises at the attempt, but code under test may swallow that error, so the record decides.
+    Its own patch context restores the socket layer after the check, also when the test failed.
+    """
+    refusals = NetworkRefusals()
+    with pytest.MonkeyPatch.context() as patch:
+        network_guard.NetworkGuard(refusals.report).install(patch.setattr)
+        yield refusals
+        attempts = refusals.take()
+        assert not attempts, (
+            f'The test tried to reach beyond loopback: {attempts}. Give the code under test a fake or a loopback '
+            'endpoint; if the attempt is deliberate, take it with network_refusals.take(), in a finally if an '
+            'assertion can fail before then (tests/README.md, Network).'
+        )
+
+
+class ProcessExits:
+    """The process exits that code under test attempted during one test."""
+
+    def __init__(self) -> None:
+        """Start with none."""
+        self._statuses: list[int] = []
+
+    def refuse(self, status: int) -> None:
+        """Stand in for ``os._exit``: record the attempt and raise instead of ending the test process.
+
+        Raises:
+            AssertionError: Always. On a worker thread it fails the test as an unhandled thread exception.
+        """
+        self._statuses.append(status)
+        raise AssertionError(f'The code under test tried to end the test process with status {status}')
+
+    def take(self) -> list[int]:
+        """Return the attempted statuses and forget them, for a test that makes an attempt on purpose."""
+        statuses, self._statuses[:] = self._statuses[:], []
+        return statuses
+
+
+@pytest.fixture(autouse=True)
+def process_exits() -> Iterator[ProcessExits]:
+    """Refuse ``os._exit`` in each test, then fail it if any exit was attempted.
+
+    Such an exit would end the whole test run without a report. The refusal raises at the attempt, but code
+    under test may swallow that error, so the record decides. A child process does not load this guard and
+    exits for real.
+    """
+    exits = ProcessExits()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(os, '_exit', exits.refuse)
+        yield exits
+        attempts = exits.take()
+        assert not attempts, (
+            f'The test tried to end the test process with statuses {attempts}. Give the code under test a fake '
+            'exit; if the attempt is deliberate, take it with process_exits.take().'
+        )
+
+
+class ThreadOwner:
+    """Starts threads for one test and, on ``close``, stops them, joins them and reports survivors."""
+
+    def __init__(self) -> None:
+        """Start with nothing owned."""
+        self._stops: list[Callable[[], object]] = []
+        self._threads: list[tuple[threading.Thread, float]] = []
+
+    def adopt(self, thread: threading.Thread, join_timeout: float = JOIN_SECONDS) -> None:
+        """Take ownership of a thread something else started."""
+        self._threads.append((thread, join_timeout))
+
+    def start(
+        self, target: Callable[[], object], *, stop: Callable[[], object] | None = None,
+        join_timeout: float = JOIN_SECONDS,
+    ) -> threading.Thread:
+        """Start a daemon thread, so a survivor cannot hang the interpreter, and own it.
+
+        Args:
+            target: What the thread runs.
+            stop: Called at ``close`` to end it, also after the test failed.
+            join_timeout: How long ``close`` waits for it.
+
+        Returns:
+            The running thread.
+        """
+        thread = threading.Thread(target=target, daemon=True)
+        thread.start()
+        self.adopt(thread, join_timeout)
+        if stop is not None:
+            self._stops.append(stop)
+        return thread
+
+    def close(self) -> None:
+        """Run every stop, join every thread within its bound, then fail if a stop raised or a thread survives.
+
+        A stop that raises must not abandon the rest of the cleanup, so failures are reported last.
+        """
+        errors = []
+        for stop in self._stops:
+            try:
+                stop()
+            except Exception as error:
+                errors.append(repr(error))
+        for thread, join_timeout in self._threads:
+            thread.join(join_timeout)
+        survivors = [thread.name for thread, _ in self._threads if thread.is_alive()]
+        assert not errors, f'Stops failed during teardown: {errors}; threads still alive: {survivors}'
+        assert not survivors, f'Threads still alive after teardown: {survivors}'
+
+
+class LoopbackServer(ThreadingHTTPServer):
+    """A loopback HTTP server that records its handler threads, so its owner can join each one within a bound.
+
+    ``ThreadingHTTPServer`` can only join handlers without a bound, in ``server_close``, which would hang
+    the test run on a handler that never finishes. Recording happens before the thread starts, so no
+    handler can be missed.
+    """
+
+    def __init__(self, address, handler):
+        """Bind and start with no handlers."""
+        self.handler_threads: list[threading.Thread] = []
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        """Serve one request on a recorded daemon thread."""
+        thread = threading.Thread(target=self.process_request_thread, args=(request, client_address), daemon=True)
+        self.handler_threads.append(thread)
+        thread.start()
 
 
 @pytest.fixture
-def owned_path_probes(tmp_path):
-    """Scope filesystem probe guards to the operation under test."""
-
-    @contextmanager
-    def guard():
-        """Reject file and directory probes outside the test's temporary tree."""
-        with ExitStack() as stack:
-            for method_name in ("is_file", "is_dir", "exists"):
-                original = getattr(Path, method_name)
-
-                def guarded(path, *args, _original=original, **kwargs):
-                    """Delegate only probes whose target belongs to the requesting test."""
-                    assert path.is_relative_to(tmp_path), f"Unowned filesystem probe: {path}"
-                    return _original(path, *args, **kwargs)
-
-                stack.enter_context(patch.object(Path, method_name, guarded))
-            yield
-
-    return guard
+def owned_threads() -> Iterator[ThreadOwner]:
+    """Provide a thread owner; teardown stops and joins everything and fails if anything survives."""
+    owner = ThreadOwner()
+    yield owner
+    owner.close()
 
 
 @pytest.fixture
-def caption_http(monkeypatch):
-    """Own caption sessions and a scripted adapter while forbidding real HTTP transport."""
-    import json
+def loopback_server(owned_threads: ThreadOwner) -> Callable[..., str]:
+    """Provide a function that serves a handler on loopback and returns its URL; teardown owns every thread."""
 
-    import requests
-    from requests.adapters import HTTPAdapter
+    def start(handler: Callable[..., object], join_timeout: float = JOIN_SECONDS) -> str:
+        server = LoopbackServer(('127.0.0.1', 0), handler)
 
-    import youtube_whisperer.downloaders.transcript_downloader as testee
+        def stop() -> None:
+            server.shutdown()
+            server.server_close()
+            for thread in server.handler_threads:
+                owned_threads.adopt(thread, join_timeout)
 
-    class CaptionAdapter(HTTPAdapter):
-        """Serve synthetic watch, innertube and caption responses without sockets."""
+        # shutdown() waits for the next poll, so the default of 0.5 s would add that to each teardown.
+        owned_threads.start(lambda: server.serve_forever(poll_interval=0.01), stop=stop)
+        return f'http://127.0.0.1:{server.server_address[1]}'
 
-        def __init__(self):
-            """Initialize per-test request accounting and controlled failures."""
-            super().__init__()
-            self.calls = []
-            self.closed = False
-            self.failure_at = None
-            self.failure = None
-            self.disabled = False
-            self.language = 'en'
-
-        def send(self, request, **kwargs):
-            """Return controlled payloads or a finite-timeout simulated stall failure."""
-            assert not self.closed, 'Caption session closed before fetch completed'
-            phase = (
-                'innertube'
-                if request.method == 'POST'
-                else 'caption'
-                if request.url.startswith('https://captions.test.invalid/')
-                else 'watch'
-            )
-            timeout = kwargs.get('timeout')
-            self.calls.append((phase, timeout))
-            # A missing timeout completes synthetically instead of hanging the test.
-            if (self.failure_at == phase and self.failure is not None
-                    and (not isinstance(self.failure, requests.Timeout) or timeout is not None)):
-                raise self.failure
-            response = requests.Response()
-            response.status_code = 200
-            response.url = request.url
-            response.request = request
-            if phase == 'watch':
-                text = '{"INNERTUBE_API_KEY": "owned-key"}'
-            elif phase == 'innertube':
-                data = {'playabilityStatus': {'status': 'OK'}}
-                if not self.disabled:
-                    data['captions'] = {'playerCaptionsTracklistRenderer': {'captionTracks': [{
-                        'baseUrl': 'https://captions.test.invalid/transcript',
-                        'name': {'runs': [{'text': 'Owned language'}]},
-                        'languageCode': self.language,
-                    }]}}
-                text = json.dumps(data)
-            else:
-                text = '<transcript><text start="0" dur="1">Owned captions</text></transcript>'
-            response._content = text.encode()
-            response.encoding = 'utf-8'
-            return response
-
-        def close(self):
-            """Record transport closure while releasing adapter resources."""
-            self.closed = True
-            super().close()
-
-    adapter = CaptionAdapter()
-    sessions = []
-    original_init = testee.CaptionSession.__init__
-
-    def owned_init(session):
-        """Mount the test-owned adapter on every caption session before requests."""
-        original_init(session)
-        session.trust_env = False
-        session.mount('https://', adapter)
-        session.mount('http://', adapter)
-        sessions.append(session)
-
-    def forbid_real_transport(*args, **kwargs):
-        """Fail before any HTTP transport can open a real socket."""
-        raise AssertionError('Real HTTP transport is forbidden by caption_http')
-
-    monkeypatch.setattr(testee.CaptionSession, '__init__', owned_init)
-    monkeypatch.setattr(HTTPAdapter, 'send', forbid_real_transport)
-    try:
-        yield adapter
-    finally:
-        for session in sessions:
-            session.close()
-        adapter.close()
+    return start

@@ -9,7 +9,7 @@ Decisions are grouped by topic and retain their D identifiers for backlog refere
 - [Task submission, queues and recovery](#task-submission-queues-and-recovery)
 - [Media and subtitle behavior](#media-and-subtitle-behavior)
 - [Deployment and configuration](#deployment-and-configuration)
-- [Coordinator redesign](#coordinator-redesign), accepted but not implemented
+- [Coordinator redesign](#coordinator-redesign), which describes this repository
 - [Engineering governance](#engineering-governance)
 
 ## Product scope and trust
@@ -148,7 +148,7 @@ agent-workflow.json             # Shared workflow configuration and the sync man
 
 ### HTTP contracts
 
-The [API](youtube_whisperer/api/app.py) uses the [task and response models](youtube_whisperer/models.py). Interactive schemas are available at `/docs` on the running service.
+The [API](https://github.com/liboyin/youtube-whisperer/blob/189cccc0538cbb45ad22011850bf5c33740e1c98/youtube_whisperer/api/app.py) uses the [task and response models](https://github.com/liboyin/youtube-whisperer/blob/189cccc0538cbb45ad22011850bf5c33740e1c98/youtube_whisperer/models.py). Interactive schemas are available at `/docs` on the running service.
 
 | Endpoint | Current behavior |
 |---|---|
@@ -312,7 +312,7 @@ The devcontainer is where agents work, so it never inherits the production mount
 
 ## Coordinator redesign
 
-**Accepted requirements, not implemented (2026-12-26).** This repository becomes a coordinator that calls two separate services over HTTP. `youtube-collector` downloads videos and captions, and `media-transcriber` transcribes media. Until T10 (the foundation) replaces the code, every other section describes this repository, and its decisions stay in force. After that, those sections describe only the old system, until the [switch-over](#switch-over).
+**Accepted requirements, partly implemented (2026-12-26).** T11 to T16 add the parts that are missing. This repository becomes a coordinator that calls two separate services over HTTP. `youtube-collector` downloads videos and captions, and `media-transcriber` transcribes media. T10 (the foundation) has replaced the code of the old system. Every other section except [Engineering governance](#engineering-governance) now describes only that system, at the tag `monolith-final`, until the [switch-over](#switch-over). [D50](#d50), [D52](#d52) and [D55](#d55), on dependencies and Git access, still hold for the coordinator.
 
 The IDs that start with C or M belong to the DESIGN of `youtube-collector` and of `media-transcriber`.
 
@@ -497,7 +497,7 @@ The user approved the start of the implementation on 2026-12-26, after the secon
 
 **Before the switch:**
 
-1. Tag the last version of the current system. Its running containers stay untouched while the coordinator is built.
+1. Tag the last version of the current system, as `monolith-final`. Its running containers stay untouched while the coordinator is built.
 2. Record the running system's revision, Compose project name, containers, images, ports and volumes. Record the exact start command too, because `docker-compose.yaml` needs the NVIDIA runtime and `docker-compose.cpu.yaml` does not.
 3. Keep a private copy of its `.env` with the checkout of the tag. The coordinator never reads that file.
 4. Deploy the collector, the Mac transcriber and the Azure transcriber, and pass the checks that T16 (switch-over) lists. Do not recreate a transcriber's database while the coordinator has a job there.

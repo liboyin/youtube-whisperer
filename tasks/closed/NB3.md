@@ -4,7 +4,7 @@
 
 ## Origin
 
-A 2026-09 assessment ([historical assessments](../../project-reviews.md#evidence-provenance)) classified NB3 as Non-blocking, Validated by source inspection at `2f784f2`. `pyproject.toml` declared `requires-python = ">=3.10"`, but [lang_code_adaptor.py](../../youtube_whisperer/adaptors/lang_code_adaptor.py) imports `Self` from `typing`, which Python 3.11 introduced, so the task models and the API/worker import chains could not load on the declared floor. TODO directed an investigation of the real minimum from code and dependencies, followed by either a corrected floor or a GitHub Actions matrix verifying it.
+A 2026-09 assessment ([historical assessments](../../project-reviews.md#evidence-provenance)) classified NB3 as Non-blocking, Validated by source inspection at `2f784f2`. `pyproject.toml` declared `requires-python = ">=3.10"`, but [lang_code_adaptor.py](https://github.com/liboyin/youtube-whisperer/blob/189cccc0538cbb45ad22011850bf5c33740e1c98/youtube_whisperer/adaptors/lang_code_adaptor.py) imports `Self` from `typing`, which Python 3.11 introduced, so the task models and the API/worker import chains could not load on the declared floor. TODO directed an investigation of the real minimum from code and dependencies, followed by either a corrected floor or a GitHub Actions matrix verifying it.
 
 ## Decision
 
@@ -19,7 +19,7 @@ On 2026-10-12 the user decided to simply raise the declared floor to 3.12, recor
 ## Change
 
 - [pyproject.toml](../../pyproject.toml): `requires-python = ">=3.12"`.
-- [runtime.py](../../youtube_whisperer/runtime.py) imports `Self` from `typing` instead of `typing_extensions`. Ruff infers its target version from `requires-python`, and `ruff check --show-settings` showed it moving from 3.10 to 3.12. Under that target, ruff 0.16.10 reported UP035 on the old import. On 3.12.3, `typing.Self is typing_extensions.Self` is true, so behavior is unchanged. `typing_extensions` was never a declared dependency; it is only a transitive pin in `requirements.txt`.
+- [runtime.py](https://github.com/liboyin/youtube-whisperer/blob/189cccc0538cbb45ad22011850bf5c33740e1c98/youtube_whisperer/runtime.py) imports `Self` from `typing` instead of `typing_extensions`. Ruff infers its target version from `requires-python`, and `ruff check --show-settings` showed it moving from 3.10 to 3.12. Under that target, ruff 0.16.10 reported UP035 on the old import. On 3.12.3, `typing.Self is typing_extensions.Self` is true, so behavior is unchanged. `typing_extensions` was never a declared dependency; it is only a transitive pin in `requirements.txt`.
 - README's local-install section states the 3.12 requirement instead of calling the floor unresolved. DESIGN gains D45, and D1's applicability column names the mypy gate rather than NB3.
 
 ## Validation and provenance

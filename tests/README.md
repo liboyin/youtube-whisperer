@@ -4,8 +4,8 @@
 
 ## Layout and naming
 
-- Tests mirror the package: `tests/<subpackage>/test_<module>.py` tests `youtube_whisperer/<subpackage>/<module>.py`.
-- Tests of the project's standalone scripts outside the package live under `tests/tooling/`. The shell tools in `scripts/` and the dev container's creation hook are such scripts.
+- Tests mirror the package: `tests/test_<module>.py` tests `youtube_whisperer/<module>.py`.
+- Tests of everything outside the package live under `tests/tooling/`. These are the shell tools in `scripts/`, the dev container, the Compose files, the network guard and the shared fixtures.
 - Import the module under test as `import youtube_whisperer.my_module as testee`. Call it as `testee.function_name`, and patch its attributes with `patch.object(testee, 'attribute', ...)`.
 - A standalone script MAY be loaded by file path as `testee`, with the same conventions.
 - Order the test functions to match the order of the functions in the source file.
@@ -14,19 +14,9 @@
 
 Shared fixtures live in `conftest.py` files:
 
-- `tests/conftest.py` owns the bootstrap that the next section describes, and the fixtures `owned_path_probes` and `caption_http`.
-- `tests/downloaders/conftest.py` holds the `FakeYoutubeDL` double.
+- `tests/conftest.py` installs the [network guard](#network), and owns test threads and loopback servers.
+- `tests/conftest.py` also refuses `os._exit` in every test (`process_exits`). Take a deliberate attempt with `process_exits.take()`.
 - `tests/tooling/conftest.py` builds the owned subprocess environment for the tests of shell tools.
-
-## The bootstrap
-
-`tests/conftest.py` isolates the application's settings before any test module imports them.
-
-- It refuses to run if `youtube_whisperer.config` or `youtube_whisperer.utils` was imported before it. Start pytest in a fresh Python process. A repeated embedded `pytest.main()` is refused too.
-- It points `HOME`, the media library and the model directory at a temporary directory that the session owns.
-- It sets synthetic values for the other settings, such as the Redis host `queue.test.invalid` and the model name `test-model`.
-- It removes the Azure Speech credentials and the host-path variables `ASSETS_DIR`, `FIREFOX_PROFILE_DIR` and `WHISPER_MODELS_VOLUME`.
-- At the end of the session, it restores the inherited environment and removes its directory.
 
 ## Owned state
 
@@ -35,25 +25,34 @@ Shared fixtures live in `conftest.py` files:
 - Snapshot and restore only the state that the test owns.
 - Do not seed real configuration to prove that the code does not access it.
 - Leave no files, environment variables or streams behind.
-- If the code under test probes paths, wrap the operation in `owned_path_probes()`. The fixture fails the test for a probe outside its `tmp_path`.
+- Close what a test opens. The context manager of an `sqlite3` connection commits but does not close. Use `contextlib.closing` or an explicit `close()`.
+- The application reads the environment only in `config.py`. Give every other component explicit settings.
 
-## External services
+## Network
 
-The suite has no network guard. Each test replaces every external service with a double:
+Every test runs under the network guard in `tests/network_guard.py`.
 
-- **Redis:** a mocked client. No test opens a connection to a server.
-- **YouTube:** `FakeYoutubeDL` for downloads, and the `caption_http` fixture for captions. That fixture mounts a scripted transport adapter on every caption session, so no request reaches a socket.
-- **Azure Speech:** the fake Speech SDK in `tests/transcriber/test_azure_transcriber.py`, or patched `speechsdk` attributes.
-- **Whisper:** a patched `WhisperModel` constructor that returns a mock. No test loads real weights.
+- The autouse fixture `network_refusals` in `tests/conftest.py` installs the guard for each test and removes it afterwards.
+- The guard allows only loopback: `127.0.0.0/8`, `::1` and `localhost`.
+- For any other destination, a connection, a datagram or a name lookup raises `ExternalNetworkError`, which is an `OSError`. The error names the destination.
+- The code under test may swallow that error. Therefore each refused attempt also fails the test at teardown.
 
-These rules apply to the doubles:
+**Deliberate refusals.**
 
-- A double that the code under test could bypass is not isolation. Patch the module attribute that the code calls.
-- If a test needs a destination that must reach nothing, use a reserved one: `192.0.2.1` (RFC 5737) or a name under `.invalid` (RFC 2606). These reach nothing even under a mutant that bypasses the double.
+- A test that refuses on purpose calls `network_refusals.take()`. The guard's own tests do this.
+- If an assertion can fail before that call, call it in a `finally`. The failed assertion then stays the test's only failure.
+- For a destination that must reach nothing, use a reserved one: `192.0.2.1` (RFC 5737) or a name under `.invalid` (RFC 2606). These reach nothing even under a mutant of the guard.
 
-## Asynchronous work
+**Limits of the guard.**
 
-- Background work that a test starts, directly or through the code under test, must be stopped and joined before the test ends. Use a `finally`, and assert that the work is not alive.
+- It does not cover native code that opens its own sockets.
+- It does not cover child processes, such as the shell scripts under test and the Compose CLI. Give these a stub, or an input that needs no network.
+
+## Threads, servers and asynchronous work
+
+- Start background threads with the `owned_threads` fixture, and loopback servers with `loopback_server`. Both are in `tests/conftest.py`.
+- The teardown of these fixtures stops and joins everything within a bound, also after a failure. This includes a server's request handlers. The teardown fails the test if anything survives.
+- If a fixture cannot own a thread, stop and join the thread in a `finally`, and assert that it is not alive.
 - A shared asynchronous resource or a process-global double needs five things: ownership by one test, synchronized access, cancellation, quiescence, and local accounting for late work.
 - These guarantees hold after timeouts and failures too. A completion signal alone does not prove that callbacks or background work have stopped.
 

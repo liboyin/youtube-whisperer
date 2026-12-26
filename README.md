@@ -1,161 +1,123 @@
 # YouTube Whisperer
 
-`youtube-whisperer` downloads YouTube videos, playlists and channels, fetches existing captions, and transcribes local media into SRT subtitles through a FastAPI service. The asset directory is a human-browsable media library and the source of truth for completed work.
+`youtube-whisperer` coordinates two other services over HTTP. `youtube-collector` downloads YouTube videos and captions, and `media-transcriber` turns media into SRT subtitles. The coordinator remembers what you asked for, sends each step to the right service, and reports the result.
 
-Whisper runs locally through `faster-whisper` on an NVIDIA GPU or CPU (default model: `large-v3`, approximately 9 GB RAM/VRAM). Azure Speech provides a cloud transcription option. Dedicated workers use Redis Streams for assignment, recovery and dead-letter reporting.
+- [DESIGN.md](DESIGN.md#coordinator-redesign) owns the requirements and the design.
+- [tasks/TODO.md](tasks/TODO.md) owns the outstanding work.
+- [AGENTS.md](AGENTS.md) and [WORKFLOW.md](WORKFLOW.md) own the working standards.
 
-[DESIGN.md](DESIGN.md) holds the architecture, the product contracts and the user's decisions, grouped by topic. [tasks/](tasks/) holds open work and completion records. [AGENTS.md](AGENTS.md) holds the contribution standards.
+**Status: the coordinator is incomplete.** It starts and reads its settings, but it accepts no jobs yet. The tasks T11 to T16 add the rest.
+
+**The old system.** Its last version, which downloads and transcribes by itself, has the Git tag `monolith-final`. Use the README, the code and the Compose files of that tag to run it. [Switch-over](DESIGN.md#switch-over) says how to do that without losing its queue.
 
 ## Security / trust model
 
-The API is **unauthenticated by design** for a trusted LAN or single-user deployment. Any reachable client can submit filesystem globs and call destructive endpoints such as `DELETE /tasks` and `DELETE /assets`. Do not expose it directly to the public internet; use a VPN, an authenticated reverse proxy, or a firewall.
+The service is unauthenticated and intended for a trusted LAN only ([D5](DESIGN.md#d5)). Do not expose it to the public internet. Any client that can reach it will be able to start downloads, and paid transcriptions with Azure.
 
-## Build & Run
-
-### Prepare the Compose environment
-
-Before opening the devcontainer or starting Compose, create the required ignored file from the repository root:
-
-```sh
-touch .env
-```
-
-This preserves an existing file's contents. An empty file is sufficient for non-Azure use; add `AZURE_SPEECH_API_KEY` and `AZURE_SERVICE_REGION` to use Azure. Review the host path settings in [Configuration](#configuration) before you start the production stack or the REAL DATA dev container; the default dev container ignores them.
-
-### Dev Container (recommended)
+## Dev Container (recommended)
 
 Open the repository in VS Code and reopen it in the Dev Container (`.devcontainer/`).
 
-**The image.** The dev container's `app` service builds the Dockerfile's `dev` target (`.devcontainer/docker-compose.devcontainer.yaml`), which installs the locked runtime and `dev` dependencies and the editable project into the venv at `/opt/venv`, first on `PATH`, with every PyPI package fetched through `PYPI_PROXY` when it is set. The workers it also starts keep the `runtime` image.
+**The image.**
 
-The `dev` target also installs the GitHub CLI, `gh`, from GitHub's official apt repository, and the build fails unless the repository's signing keys match the published fingerprints. The release procedure of agent-workflow-common uses `gh`. An apt pin keeps Ubuntu's older `gh` package out, so the build also fails when GitHub's index cannot be fetched. The image holds no login, so run `gh auth login` in the container once.
+- The container's `app` service builds the Dockerfile's `dev` target (`.devcontainer/docker-compose.devcontainer.yaml`).
+- That target installs the locked runtime dependencies, the `dev` dependencies and the editable project into the venv at `/opt/venv`. The venv is first on `PATH`.
+- If `PYPI_PROXY` is set, every PyPI package is fetched through it.
+- The image is Ubuntu 26.04 with its distro Python 3.14. It also contains uv, git, curl, the GitHub CLI (`gh`) and the standalone Compose CLI (`docker-compose`).
+- The service's `runtime` target keeps only Python and the venv. There, the project is installed as a regular package.
+- The build fails if `uv.lock` no longer matches `pyproject.toml`.
 
 **The creation hook.** The hook installs no Python packages. It does these steps:
 
 1. It checks offline that `uv.lock` still matches `pyproject.toml`, and it fails if they differ. It never rewrites the lock.
-2. It creates the Claude Code and Codex state directories on the `dev_persist` volume, so sign-ins, settings and history survive rebuilds on this machine.
+2. It creates the state directories of the agent CLIs on the `dev_persist` volume, so sign-ins, settings and history survive rebuilds on this machine.
 3. It runs `.devcontainer/setup-github-ssh.sh`, which fetches GitHub's SSH host keys over HTTPS from `api.github.com/meta` and writes them to `~/.ssh/known_hosts`.
 4. It makes `ubuntu` the owner of `/workspaces` itself, but of nothing below it, so that reviewer worktrees can be created beside the project.
-5. It installs Claude Code and standalone Codex with their native installers.
+5. It installs the agent CLIs with their native installers.
 
-Sign in with `codex login` before using direct CLI review; [the review skill](.agents/skills/adversarial-review/SKILL.md#reviewer-session) owns dispatch and authentication checks.
+Sign in with `codex login` before you use the direct CLI review, and with `gh auth login` before an agent opens a pull request. [The review skill](.agents/skills/adversarial-review/SKILL.md#reviewer-session) owns the dispatch.
 
-**Git over SSH.** The container mounts your `~/.gitconfig` read-only and mounts no SSH keys ([D55](DESIGN.md#d55)). Git over SSH uses the SSH agent that VS Code forwards from the host. Load your key into the host's agent, for example with `ssh-add`, before you open the container, then check with `ssh-add -l` inside it.
+**Git over SSH** ([D55](DESIGN.md#d55)).
 
-**The default configuration** ([D54](DESIGN.md#d54)) starts Redis, the API container and the three workers, like the production stack, but against development-only storage. Whatever `.env` sets, every service gets a throwaway `dev_assets` media library and its own `dev_models` model cache, no browser profile is mounted, and Redis keeps its queue in its own `dev_redis` volume. The first transcription therefore downloads the Whisper model into `dev_models`. The dev container's Compose project is `youtube-whisperer-dev`. It publishes no port and fixes no container name, so it can run beside the production stack, whose project keeps the repository directory's name and its existing volumes.
+- The container mounts your `~/.gitconfig` read-only. It mounts no SSH keys.
+- Git over SSH uses the SSH agent that VS Code forwards from the host.
+- Load your key into the host's agent, for example with `ssh-add`, before you open the container. Then check with `ssh-add -l` inside it.
 
-**The REAL DATA configuration.** The second configuration, **youtube-whisperer (REAL DATA)** (`.devcontainer/real-data/`), is for sessions that deliberately need the real media library, for example to let the workers process real tasks. VS Code offers it when you reopen in the container.
+**Storage.**
 
-- It mounts `ASSETS_DIR` as the media library in the API container and every worker, and refuses to start unless `ASSETS_DIR` is set.
-- It mounts `WHISPER_MODELS_VOLUME` as the model cache, and `FIREFOX_PROFILE_DIR` read-only. Without these settings it keeps the development model cache and an empty profile volume.
-- It sets `WHISPERER_REAL_DATA=1`.
-- It keeps the development Redis volume. Tasks queued in the production stack stay there, and tasks submitted to the dev container's API stay in the development queue.
-- Opening it authorizes no agent run against real data or live services. Tests must still use only test-owned storage ([AGENTS.md](AGENTS.md#safety)).
+- The container needs no `.env` file. No address of a real service from `.env` reaches it.
+- It has a `dev_db` volume for a development database, and a `dev_persist` volume at `/home/ubuntu/persist`. `docker compose down -v` in its project deletes both, with any sibling checkout that you keep under `/home/ubuntu/persist`.
+- Its Compose project is `youtube-whisperer-dev`. It publishes no port, so it can run beside the coordinator and the old system.
 
-Both configurations are the same Compose project, so a switch between them recreates the containers. `docker compose down -v` in the dev container's project deletes its development volumes, including `dev_persist`.
+**The first rebuild after the old system.** The project keeps its name, so `dev_persist` carries over. The old development containers, such as the workers and Redis, are no longer part of the project. Docker leaves them behind as orphans, and you can remove these containers by hand.
 
-### Full stack with Docker Compose
+## Running the service
 
-```sh
-docker compose up                              # GPU (NVIDIA runtime)
-docker compose -f docker-compose.cpu.yaml up   # CPU only
-```
-
-This starts Redis, the API on port `8001`, and the YouTube, Whisper and Azure workers. Interactive API documentation is at `http://localhost:8001/docs`.
-
-The build fetches shared helpers from GitHub at `docker-build-common` tag `v1.3.0`. Set `BUILD_COMMON_CONTEXT` to a local clone to avoid fetching that helper context. Other image-build steps still need their dependencies. Compose supplies the named context automatically. A standalone build must supply it explicitly:
+Set the addresses in your shell or in a git-ignored `.env` file, and start the service on the host:
 
 ```sh
-docker buildx build --target runtime --build-context build_common=https://github.com/liboyin/docker-build-common.git#v1.3.0 .
+docker compose build
+docker compose up -d
 ```
 
-See [build-helper design](DESIGN.md#build-helpers-come-from-a-shared-repository) for its ownership and rationale.
+- The interactive API documentation is at `http://<host>:8002/docs`.
+- Compose passes only the variables of the table below into the container. If `.env` still holds settings of the old system, they do not reach it.
+- The Compose project is `youtube-whisperer-coordinator`. A command in this folder therefore never touches the containers or the Redis volume of the old system.
+- The build fetches shared helpers from GitHub at `docker-build-common` tag `v1.3.0`. [The design](DESIGN.md#build-helpers-come-from-a-shared-repository) explains why.
+
+### Running components directly
+
+```sh
+COORDINATOR_COLLECTOR_URL=http://<host>:8000 COORDINATOR_DATABASE=/path/to/coordinator.sqlite3 \
+python3 -m youtube_whisperer
+```
+
+- A direct launch reads exported variables, not `.env`.
+- An invalid setting ends the process with status 2 and a message that names the variable.
+- The coordinator that is started from the dev container MUST NOT use the address of a real service, unless the user authorizes that run ([AGENTS.md](AGENTS.md#safety)).
 
 ### Local install
 
-The package requires Python 3.12 or later, the version the container provides ([D45](DESIGN.md#d45)). Direct launches also need ffmpeg and a reachable Redis server (`REDIS_HOST`/`REDIS_PORT`). Install [uv](https://docs.astral.sh/uv/), then create `.venv` with the locked runtime and `dev` dependencies and the editable project:
+The package needs Python 3.14. Install [uv](https://docs.astral.sh/uv/), then create `.venv` with the locked dependencies and the editable project:
 
 ```sh
 uv sync --locked
 source .venv/bin/activate
 ```
 
-### Running components directly
-
-```sh
-# REST API
-uvicorn youtube_whisperer.api.app:app --host 0.0.0.0 --port 8001
-
-# Worker (choose one role)
-python -m youtube_whisperer.workers {youtube|whisper|azure} [--slot ID] [--poll-interval-seconds N]
-```
-
-Direct launches read exported environment variables, not `.env`. Polling intervals must be positive integer seconds (default `5`); claim-idle seconds must be nonnegative. See [queue recovery](DESIGN.md#redis-streams-and-a-shared-consumer-group).
-
-## Usage
-
-Submit source-language transcription work, for example:
-
-```sh
-curl -X POST http://localhost:8001/tasks \
-  -H 'Content-Type: application/json' \
-  -d '[{"source":"/workspaces/youtube-whisperer/assets/*.mp4","transcriber":"whisper","language":"en-us"}]'
-```
-
-Use a YouTube URL as `source` to download and transcribe, or choose `"transcriber":"none"` for download only. Filesystem paths refer to the API's filesystem. Use BCP-47 `en-us` or `zh-cn` for either engine; Whisper also accepts `en` or `zh`. Translation and the old `mode` field are unsupported.
-
-A filesystem `source` is always a Python [`glob`](https://docs.python.org/3/library/glob.html) pattern, so `*`, `?` and `[...]` are wildcards even in an exact path. Backslashes do not escape them, and `\[` is not a valid JSON string escape anyway. To match a literal `[`, `*` or `?`, wrap it in brackets: `[[]`, `[*]` or `[?]`; a `]` on its own is already literal. Downloaded filenames contain brackets, so `Title [abc123].mp4` must be submitted as `Title [[]abc123].mp4`, or matched with a looser wildcard such as `Title*.mp4`, which may also match other files. Python's `glob.escape` produces this form.
-
-Downloads are saved in the media library as `Title [videoID].mp4`, with captions and transcripts beside them as `Title [videoID].srt`. Long titles are shortened, never the ID or extension. Files downloaded before IDs were added keep their title-only names and are normally reused rather than downloaded again; see [filenames](DESIGN.md#filenames-carry-the-title-and-video-id) for the exact rules.
-
-The API exposes `/tasks` (GET/POST/DELETE), `/dead-letters` (GET/DELETE), and `/assets` (GET/DELETE). See [HTTP contracts](DESIGN.md#http-contracts) for response shapes, clearing semantics and asset cleanup, and [upgrade guidance](DESIGN.md#transcription-requests-and-upgrades) for obsolete clients and persisted payloads.
-
 ## Configuration
 
-Direct launches read exported environment variables. Compose injects `.env` into application services, but explicit service `environment` values take precedence: the CPU file sets `WHISPER_USE_CUDA=0`, and the GPU override sets it to `1` for the API and Whisper worker. Azure credentials are needed only for Azure transcription. Each API/worker runtime owns a settings snapshot; see [settings and resource ownership](DESIGN.md#settings-and-runtime-ownership) for Python callers and injected resources.
+The service reads its settings from the environment when it starts. An empty variable counts as unset.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `WHISPER_ASSETS_DIR` | `<repo>/assets` | Media library and SRT output directory (inside the container). |
-| `WHISPER_MODELS_DIR` | `~/.whisper` | faster-whisper model cache (inside the container). |
-| `WHISPER_USE_CUDA` | unset (auto) | Force GPU (`1`) or CPU (`0`) for Whisper. |
-| `WHISPER_MODEL` | `large-v3` | faster-whisper model name. |
-| `AZURE_SPEECH_API_KEY` | unset | Azure Speech key (Azure transcriber only). |
-| `AZURE_SERVICE_REGION` | unset | Azure Speech region (Azure transcriber only). |
-| `REDIS_HOST` | `redis` | Redis hostname (the compose service name; set to `localhost` etc. when running outside compose). |
-| `REDIS_PORT` | `6379` | Redis port. |
-| `WORKER_SLOT_ID` | unset | Stable slot suffix: consumer name is `<role>-<value>`; without it, the hostname is used. `--slot` overrides both. |
-| `WORKER_ROLE` | `whisper` | Default role when `python -m youtube_whisperer.workers` is run without one. |
-| `WORKER_CLAIM_MIN_IDLE_SECONDS` | `21600` | Idle time before a worker claims a PEL entry stranded by another consumer. Must be nonnegative; zero permits immediate claims. Keep it above the longest plausible transcription. |
+| `COORDINATOR_COLLECTOR_URL` | required | The address of the collector, such as `http://192.0.2.1:8000`. |
+| `COORDINATOR_MAC_URL` | unset | The address of the Mac transcriber. |
+| `COORDINATOR_CUDA_URL` | unset | The address of the CUDA transcriber. |
+| `COORDINATOR_AZURE_URL` | unset | The address of the Azure transcriber. |
+| `COORDINATOR_DATABASE` | `/var/lib/youtube-whisperer/coordinator.sqlite3` | The SQLite file. Compose sets it, on the `coordinator_db` volume. |
+| `COORDINATOR_HOST`, `COORDINATOR_PORT` | `0.0.0.0`, `8000` | Where the server listens inside the container. Compose does not pass these through. |
 
-`.env` is git-ignored and injected into the four application services; Redis does not receive it. Keep credentials out of version control.
+- An address holds a scheme, a host and an optional port, and nothing else.
+- A transcriber without an address is not available.
+- Inside the container, `localhost` is the container itself. Use an address of the host, also for a service on the same machine.
 
-Compose also reads a few **interpolation** variables (host-side paths and build proxies) from your shell or `.env`, with defaults for the host paths:
+Compose also reads these **interpolation** variables from your shell or `.env`:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ASSETS_DIR` | `./assets` | Host directory bind-mounted as the media library. |
-| `WHISPER_MODELS_VOLUME` | `whisper_models` (named volume) | Host directory or volume for the Whisper model cache. |
-| `FIREFOX_PROFILE_DIR` | `firefox_profile` (named volume) | Host Firefox profile for yt-dlp cookies; set it to download private/age-gated videos. |
-| `APT_PROXY` | empty (none) | Optional apt caching proxy used during image build. |
-| `PYPI_PROXY` | empty (none) | Optional PyPI proxy for every PyPI package the image installs, including the dev container's dev tools. `scripts/update-dependencies.sh` still resolves against PyPI. |
-| `BUILD_COMMON_CONTEXT` | pinned Git URL (`docker-build-common.git#v1.3.0`) | Shared build-helper source; a local clone avoids fetching that context. |
-
-The default dev container ignores the three host-path variables. The REAL DATA dev container requires `ASSETS_DIR`, and falls back to development storage instead of the named volumes above when `WHISPER_MODELS_VOLUME` or `FIREFOX_PROFILE_DIR` is unset ([Dev Container](#dev-container-recommended)).
+| `COORDINATOR_HOST_PORT` | `8002` | The host port that the service publishes on. |
+| `APT_PROXY` | empty (none) | Optional apt caching proxy used during the image build. |
+| `PYPI_PROXY` | empty (none) | Optional PyPI proxy for every PyPI package that the image installs. `scripts/update-dependencies.sh` still resolves against PyPI. |
+| `BUILD_COMMON_CONTEXT` | pinned Git URL (`docker-build-common.git#v1.3.0`) | Shared build-helper source. A local clone avoids fetching that context. |
 
 ## Updating dependencies
 
-`pyproject.toml` declares dependencies: runtime ones under `[project]` and dev tools in the `dev` dependency group. `uv.lock` pins the full resolution, including artifact hashes and the `pathlib-extensions` commit. The lock changes only through deliberate commands (`uv lock`, the update script below, or `uv add`); rebuilding the container never changes it. Refresh it from the dev container with the update script, which locks and then applies the new lock to the dev container's venv with `uv sync --locked`:
+`pyproject.toml` declares the dependencies, and `uv.lock` pins the full resolution. The [Python guide](.agents/languages/python.md#updating-dependencies) describes `scripts/update-dependencies.sh`, which refreshes the lock and applies it to the container's venv.
 
-```sh
-scripts/update-dependencies.sh                    # move every package to the newest version pyproject.toml allows
-scripts/update-dependencies.sh yt-dlp             # move only the named packages
-scripts/update-dependencies.sh pathlib-extensions # bump the git dependency to its latest commit
-```
-
-uv prints each version change. To add a dependency, use `uv add <package>` for runtime or `uv add --group dev <package>` for a dev tool; it updates `pyproject.toml`, `uv.lock` and the venv together.
-
-Then review the `uv.lock` diff, run the gates under [Testing](#testing), and commit `pyproject.toml` and `uv.lock` together. The deployed image picks up the new lock on its next build. The image installs only what the lock records, and its build does not check the lock against `pyproject.toml`; the dev container's creation hook does. The script talks to PyPI directly, because a lock resolved through the mirror would record the mirror's URLs; rebuilding the dev container instead installs the new lock through the mirror. [Dependency design](DESIGN.md#dependencies-are-locked-and-installed-with-uv) records the reasoning.
+- The script resolves directly against PyPI, because a lock that is resolved through the mirror would record the mirror's URLs.
+- After an update, review the `uv.lock` diff, run the gates, and commit `pyproject.toml` and `uv.lock` together.
+- Rebuild the image to deploy the new lock.
 
 ## Testing
 
@@ -168,25 +130,20 @@ scripts/run-gates.sh
 The script runs these gates in order, and stops at the first failure:
 
 1. `.agents/tools/sync.py --check` checks that the synced workflow files match their release.
-2. `.agents/tools/check_docs.py` checks the Markdown links and the style rules of [STYLE.md](STYLE.md). The documents that predate those rules, which `agent-workflow.json` lists, are checked on changed lines only.
+2. `.agents/tools/check_docs.py` checks the Markdown links and the style rules of [STYLE.md](STYLE.md). The documents that `agent-workflow.json` lists are checked on changed lines only.
 3. `ruff check .` lints the project. The synced tools under `.agents/` are linted in agent-workflow-common instead.
 4. `mypy youtube_whisperer` type-checks the package. Tests are outside the mypy gate ([D1](DESIGN.md#d1)).
-5. `.agents/tools/check_coverage.py` runs pytest and requires 90% statement and branch coverage for every measured file and the project.
+5. `.agents/tools/check_coverage.py` runs pytest and requires 90% statement and branch coverage for every measured file and the project. It refuses a Python version that differs from `.python-version`.
 
-[.agents/README.md](.agents/README.md) describes the shared tools, and [agent-workflow.json](agent-workflow.json) configures them. The shared workflow is installed from release tags of [agent-workflow-common](https://github.com/liboyin/agent-workflow-common), as [Conform to the release](.agents/README.md#conform-to-the-release) describes.
-
-Tests run in random order through `pytest-randomly`; reproduce an ordering failure with the printed `--randomly-seed=<seed>`. For focused checks, use `pytest --no-cov` to avoid the aggregate coverage failure caused by selecting only part of the suite.
-
-[The test bootstrap](tests/conftest.py) owns temporary home, asset and model paths, synthetic settings and cleanup. Always start pytest in a fresh Python process. The bootstrap rejects earlier imports of the application's settings and repeated embedded `pytest.main()` calls. Tests must not reach external services, real models or host data, under [WORKFLOW.md](WORKFLOW.md#tests) and [AGENTS.md](AGENTS.md#tests).
+- [.agents/README.md](.agents/README.md) describes the shared tools, and [agent-workflow.json](agent-workflow.json) configures them. The shared workflow is installed from release tags of [agent-workflow-common](https://github.com/liboyin/agent-workflow-common), as [Conform to the release](.agents/README.md#conform-to-the-release) describes.
+- Tests run in random order. Reproduce an ordering failure with the printed `--randomly-seed=<seed>`.
+- For focused checks, use `pytest --no-cov <paths>`. The option avoids the coverage failure that a partial selection causes.
+- The tests of the Compose files run `docker-compose config`, which needs no Docker daemon.
+- [tests/README.md](tests/README.md) owns how tests are written.
 
 ## Operational Notes
 
-- Run exactly one `youtube_worker`; parallel playlist expansion/download is unsupported.
-- Run one `whisper_worker` per GPU; the model stays resident per process.
-- Scale Azure workers within your Azure concurrency limit, for example `docker compose up --scale azure_worker=2`.
-- Consumer names default to container hostnames. `WORKER_SLOT_ID` gives `<role>-<value>`; CLI `--slot` supplies the full name and takes precedence. Names must be unique among concurrent consumers of the same stream; leave `WORKER_SLOT_ID` unset for ordinary Compose scaling, or assign each replica its own value.
-- Keep `WORKER_CLAIM_MIN_IDLE_SECONDS` above the longest expected processing time. Stranded tasks remain active until eligible for reclamation (default six hours).
-- Queue and dead-letter clearing snapshots then deletes non-atomically; concurrent additions can be removed without appearing in the response. Clearing queues does not cancel work already running.
-- Older persisted payloads may require manual Redis repair; see [upgrade guidance](DESIGN.md#transcription-requests-and-upgrades) before switching versions.
-
-The repository also includes `scripts/extract_subtitle_text.sh` to print an SRT file's cue text without its indexes, timing lines or blank lines, from LF or CRLF input, and `scripts/ls_mp4_without_srt.sh` to find videos without sibling subtitles. Known defects and accepted limitations are tracked in [tasks/TODO.md](tasks/TODO.md) and [DESIGN.md](DESIGN.md).
+- Run exactly one coordinator.
+- `docker compose down -v` deletes the job records.
+- `scripts/extract_subtitle_text.sh` prints the text of an SRT file without its indexes, timing lines and blank lines.
+- `scripts/ls_mp4_without_srt.sh` lists the videos in a folder that have no subtitles beside them.

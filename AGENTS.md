@@ -14,22 +14,25 @@ Agents work in the repository's dev container (`.devcontainer/`), with harness p
 
 - If you are not running in a Docker container, stop and confirm with the user before you continue.
 - The dev container has no Docker daemon, no GPU and no real host data. A host check is a check that needs any of them.
-- The opt-in REAL DATA dev container (`.devcontainer/real-data/`) mounts the media library, the model cache and the browser profile. Every rule here still applies inside it, and opening it authorizes no run.
 
 ## Documents
 
 [DESIGN.md](DESIGN.md) owns the product requirements, the architecture and the user's accepted decisions. These documents add to the list in WORKFLOW.md:
 
 - **[project-reviews.md](project-reviews.md):** historical project reviews and finding provenance, and the dispositions that predate completion records.
-- **[TRANSCRIPTION_REDESIGN.md](TRANSCRIPTION_REDESIGN.md):** the research handoff for a transcription redesign. It is a proposal, which DESIGN [D53](DESIGN.md#d53) summarizes.
+- **[TRANSCRIPTION_REDESIGN.md](TRANSCRIPTION_REDESIGN.md):** the research that led to the coordinator. It is history.
+
+In DESIGN.md, only [Coordinator redesign](DESIGN.md#coordinator-redesign) and [Engineering governance](DESIGN.md#engineering-governance) describe this repository. The other sections describe the old system at the tag `monolith-final`, until T16 (switch-over) removes them.
 
 ## Public interfaces
 
 A task's compatibility surface checks each of these:
 
-- The Python APIs that DESIGN [D18](DESIGN.md#d18) keeps compatible.
-- The [HTTP contracts](DESIGN.md#http-contracts), the worker command line and the settings that [README](README.md) lists.
-- The Redis streams and their payloads, and the names of the published media and subtitle files ([D47](DESIGN.md#d47)).
+- The [HTTP API](DESIGN.md#coordinator-api) of the coordinator.
+- The settings that [README](README.md#configuration) lists, and the names of the Compose project and its volume.
+- The SQLite database.
+
+The Python modules are internal. The coordinator also depends on the HTTP APIs of `youtube-collector` and `media-transcriber`, which their own repositories define.
 
 ## Tasks
 
@@ -42,10 +45,14 @@ A task's compatibility surface checks each of these:
 
 ## Tests
 
-- No test reaches YouTube, Azure Speech, a real Redis server or a real Whisper model.
-- [tests/README.md](tests/README.md#external-services) says how each test replaces these services.
-- The high-impact invariants that need mutation evidence include the order of acknowledgement and dead-lettering, and the recovery of pending and stranded entries.
-- They also include the atomic publication of media and subtitle files, and the overwrite policy that protects existing outputs.
+- No test reaches another service, through any client. This includes a real collector and a real transcriber. The [network guard](tests/README.md#network) enforces it for Python sockets.
+- Each test's SQLite database is test-owned, like every other path that a test reads or writes.
+- These high-impact invariants need mutation evidence:
+  - A transcription is never sent twice, and never to a transcriber that the job does not name.
+  - A transcriber never has two unfinished jobs of the coordinator.
+  - A cancelled job is never sent to a transcriber.
+  - A failed or unknown job of a service is never reported as done.
+  - Unfinished work survives a restart, and retention deletes only what has expired.
 
 ## Review
 
@@ -56,9 +63,10 @@ The user chooses Claude Code or Codex as the main harness. Every formal review u
 
 ## Safety
 
-- Real host data is the media library behind `ASSETS_DIR`, the browser profile behind `FIREFOX_PROFILE_DIR` and the model cache behind `WHISPER_MODELS_VOLUME`. No development run or test run reads or writes it.
+- Real host data is the coordinator's production database, and everything behind the two services: the staging share, the media library, the browser profile and the model weights. No development run or test run reads or writes it.
 - NEVER read or copy that browser profile. It holds live session cookies.
-- Never read a `.env` file. It holds the Azure Speech key, so never echo, log, commit or transmit its values.
-- Each run of the workers, or of any download or transcription code, against real YouTube or Azure Speech needs the user's explicit authorization. This includes a manual end-to-end check.
-- Traffic to real YouTube can use the user's cookies, and it risks a flag on the user's account. Azure Speech bills each request.
-- `docker compose down -v` needs the user's explicit authorization. It destroys the Redis volume that holds queued tasks and the state of pending entries.
+- Never read a `.env` file. It can still hold the Azure Speech key of the old system, so never echo, log, commit or transmit its values.
+- Each run of the coordinator against the address of a real service needs the user's explicit authorization. This includes a manual end-to-end check.
+- Such a run can use the user's YouTube account and risk a flag on it. Azure Speech bills each transcription.
+- The same authorization is needed to run the old system from its tag.
+- `docker compose down -v` needs the user's explicit authorization, in every Compose project. It destroys the coordinator's job records, the Redis volume of the old system, or the state of the dev container.

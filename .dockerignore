@@ -35,22 +35,28 @@ pip-wheel-metadata/
 .claude
 AGENTS.md
 CLAUDE.md
+agent-workflow.json
 
-# Documentations
+# Documentation and durable review records
 README.md
-TODO.md
+DESIGN.md
+STYLE.md
+WORKFLOW.md
+project-reviews.md
+tasks/
 
 # Docker files
 Dockerfile
 .dockerignore
 docker-compose*.yaml
 
-# Secret files
-.env
+# Secret files. The pattern covers copies too, such as .env.bak.
+.env*
 
 # Scripts
 scripts/
 
 # Misc.
 assets/
+TRANSCRIPTION_REDESIGN.md
 tests/
