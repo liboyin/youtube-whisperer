@@ -41,4 +41,4 @@ These items are outside the sequence:
 
 ## Deferred findings
 
-None.
+- `test_a_refused_connection_of_the_process_fails_its_test` hides a timeout of its child process, deferred by [T15](closed/T15.md#review). Revisit when `tests/test_end_to_end.py` changes.
