@@ -373,7 +373,7 @@ def test_an_unfinished_download_is_running(service, state):
 @pytest.mark.parametrize(('captions', 'failures', 'expected'), [
     (('downloaded', SRT, {'code': 'en-GB', 'kind': 'generated'}), (),
      Captions(SrtOrigin.DOWNLOADED, SRT, 'en-GB', 'generated')),
-    (('existing', 'x.srt', None), (), Captions(SrtOrigin.EXISTING, 'x.srt')),
+    (('existing', f'{VIDEO} - Old title.srt', None), (), Captions(SrtOrigin.EXISTING, f'{VIDEO} - Old title.srt')),
     (('unavailable', None, None), (), Captions()),
     (('error', None, None), [('blocked', 'too many requests')], Captions(error='blocked: too many requests')),
     (('error', None, None), (), Captions(error='The caption service failed. The details are no longer available')),
@@ -412,11 +412,14 @@ def test_a_failure_without_its_record_still_has_a_reason(service):
     download([]), download([item(), item()]), download([{**item(), 'video_id': 'aaaaaaaaaaa'}]),
     download([item('running')]), download([item(media=(None, None))]), download([item(media=('failed', None))]),
     download([item(media=('downloaded', None))]), download([item(media=('downloaded', '../x.mp4'))]),
-    download([item(media=('downloaded', 'x.srt'))]), download([item(captions=None)]),
+    download([item(media=('downloaded', SRT))]), download([item(media=('downloaded', 'aaaaaaaaaaa - Title.mp4'))]),
+    download([item(captions=('downloaded', 'aaaaaaaaaaa - Title.srt', None))]),
+    download([item(captions=('existing', MEDIA, None))]), download([item(captions=None)]),
     download([item(captions=('downloaded', None, None))]), download([item(captions=(None, None, None))]),
     download([item(captions=('failed', None, None))]), download(id='c2'), download(kind='videos'),
 ], ids=['no-item', 'two-items', 'other-video', 'unfinished-item', 'no-media-outcome', 'failed-media', 'no-media-path',
-        'path-outside', 'srt-as-media', 'no-captions', 'no-srt-path', 'no-caption-outcome', 'failed-captions',
+        'path-outside', 'srt-as-media', 'media-of-another-video', 'srt-of-another-video', 'media-as-srt',
+        'no-captions', 'no-srt-path', 'no-caption-outcome', 'failed-captions',
         'other-job', 'other-kind'])
 def test_a_finished_download_that_makes_no_sense_is_unexpected(service, job):
     """The coordinator reports no success that it cannot explain."""
@@ -438,9 +441,10 @@ def test_reading_a_transcription(service, job, expected):
 
 
 @pytest.mark.parametrize('job', [
-    transcription('done', outcome='transcribed'), transcription('done', srt_path=SRT), transcription(path='other.mp4'),
+    transcription('done', outcome='transcribed'), transcription('done', srt_path=SRT),
+    transcription('done', outcome='transcribed', srt_path='unrelated.srt'), transcription(path='other.mp4'),
     transcription(id='t2'), transcription('lost'),
-], ids=['no-srt', 'no-outcome', 'other-file', 'other-job', 'unknown-state'])
+], ids=['no-srt', 'no-outcome', 'other-srt', 'other-file', 'other-job', 'unknown-state'])
 def test_a_transcription_that_makes_no_sense_is_unexpected(service, job):
     """A finished job without its SRT is no success."""
     service.answer(job)
@@ -496,6 +500,7 @@ def report(healthy=True, paused=False, database=True, staging=True, **fields):
     (report(False, database=False), 503, 'unhealthy', 'database'),
     (report(False, staging=False), 503, 'unhealthy', 'staging share'),
     (report(False), 503, 'unhealthy', 'worker or its engine'),
+    (report(), 503, 'unhealthy', 'contradict'), (report(False), 200, 'unhealthy', 'contradict'),
     ({}, 200, 'unhealthy', 'cannot be read'), ('', 503, 'unhealthy', 'cannot be read'),
     ({}, 404, 'unhealthy', 'status 404'),
 ])

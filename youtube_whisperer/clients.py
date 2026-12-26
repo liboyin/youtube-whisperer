@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from youtube_whisperer.config import Transcriber
 from youtube_whisperer.store import Captions, SrtOrigin
-from youtube_whisperer.submission import EntryRefusedError, Language, media_path
+from youtube_whisperer.submission import Language, srt_path, video_id_in_name
 
 __all__ = [
     'Accepted', 'CollectorClient', 'Downloaded', 'Ended', 'Failed', 'Health', 'HealthState', 'NotFound', 'NotReceived',
@@ -352,9 +352,12 @@ class _Service:
         if response.status_code not in (200, 503):
             return Health(HealthState.UNHEALTHY, f'The health check answered with status {response.status_code}')
         try:
-            return model.model_validate_json(response.content)
+            report = model.model_validate_json(response.content)
         except ValidationError as error:
             return Health(HealthState.UNHEALTHY, _unreadable(error))
+        if report.healthy != (response.status_code == 200):
+            return Health(HealthState.UNHEALTHY, 'The status and the body of the health check contradict each other')
+        return report
 
 
 class CollectorClient(_Service):
@@ -391,7 +394,8 @@ class CollectorClient(_Service):
             return Failed(reasons or 'The collector reports a failure. Its details are no longer available')
         if item.state != 'done' or item.media is None or item.media.outcome not in ('downloaded', 'existing'):
             return Unexpected('The finished job holds an item without a result')
-        media, captions = _checked_media(item.media.path), _checked_captions(item.captions, ignore_captions, reasons)
+        media = _published(item.media.path, video_id, '.mp4')
+        captions = _checked_captions(item.captions, video_id, ignore_captions, reasons)
         if media is None or captions is None:
             return Unexpected('The finished job names no usable file')
         return Downloaded(media, captions)
@@ -465,8 +469,8 @@ class TranscriberClient(_Service):
             if job.failure is None:
                 return Failed('The transcriber reports a failure. Its details are no longer available')
             return Failed(_short(f'{job.failure.category}: {job.failure.message}'))
-        if job.outcome is None or not job.srt_path:
-            return Unexpected('The finished job names no SRT')
+        if job.outcome is None or job.srt_path != srt_path(path):
+            return Unexpected('The finished job does not name the SRT of its file')
         return Transcribed(job.srt_path, SrtOrigin(job.outcome))
 
     async def health(self) -> Health:
@@ -494,20 +498,22 @@ def _mismatch(job: _Download, video_id: str, ignore_captions: bool) -> Unexpecte
     return Unexpected('The answer is about another video or another kind of job')
 
 
-def _checked_media(path: str | None) -> str | None:
-    """Return a media path that the transcriber will accept as it is, or None."""
-    try:
-        return path if path and media_path(path) == path else None
-    except EntryRefusedError:
-        return None
+def _published(path: str | None, video_id: str, suffix: str) -> str | None:
+    """Return a path that can be the collector's file of this video, or None.
+
+    The collector publishes a single video at the staging root as ``<video ID> - <title>``. The title can
+    differ between the MP4 and an older SRT, so it is not compared.
+    """
+    return path if path and video_id_in_name(path) == video_id and path.endswith(suffix) else None
 
 
-def _checked_captions(captions: _Captions | None, ignored: bool, reasons: str) -> Captions | None:
+def _checked_captions(captions: _Captions | None, video_id: str, ignored: bool, reasons: str) -> Captions | None:
     """Turn the captions of a successful item into the store's form, or return None if they break the contract."""
     if ignored:
         return Captions()
     match captions:
-        case _Captions(outcome='downloaded' | 'existing' as outcome, path=str(path), track=track) if path:
+        case _Captions(outcome='downloaded' | 'existing' as outcome, path=path, track=track) if (
+                _published(path, video_id, '.srt')):
             return Captions(
                 origin=SrtOrigin(outcome), path=path, track=None if track is None else track.code,
                 kind=None if track is None else track.kind,
