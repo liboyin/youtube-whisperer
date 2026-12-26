@@ -10,17 +10,15 @@ This file holds the recommended order, the constraints that several tasks share,
 
 The tasks below implement the [coordinator redesign](../DESIGN.md#coordinator-redesign):
 
-1. [T12](open/T12.md): the service clients.
-2. [T13](open/T13.md), then [T14](open/T14.md): the workflow loop, then the API.
-3. [T15](open/T15.md): the offline end-to-end tests.
-4. [T16](open/T16.md): the switch-over, which also waits for the deployments of the services.
+1. [T13](open/T13.md), then [T14](open/T14.md): the workflow loop, then the API.
+2. [T15](open/T15.md): the offline end-to-end tests.
+3. [T16](open/T16.md): the switch-over, which also waits for the deployments of the services.
 
-[T10](closed/T10.md) (the foundation) and [T11](closed/T11.md) (the job store) are done.
+[T10](closed/T10.md) (the foundation), [T11](closed/T11.md) (the job store) and [T12](closed/T12.md) (the service clients) are done.
 
 These items are outside the sequence:
 
 - The [transcription redesign handoff](../TRANSCRIPTION_REDESIGN.md) is the history of the coordinator redesign.
-- T12 needs the contract of T28 in `media-transcriber` (submission IDs).
 - [D63](../DESIGN.md#d63) to [D78](../DESIGN.md#d78) are the product decisions that bind every task. The older ones describe the old system.
 
 ## Shared constraints
@@ -43,7 +41,6 @@ These items are outside the sequence:
 
 ## Open tasks
 
-- [T12](open/T12.md) — High. Clients for the collector and the transcribers.
 - [T13](open/T13.md) — High. Workflow loop.
 - [T14](open/T14.md) — High. Coordinator API and process.
 - [T15](open/T15.md) — Medium. Offline end-to-end tests.
@@ -51,4 +48,4 @@ These items are outside the sequence:
 
 ## Deferred findings
 
-- `config.py` accepts an IPv6 scope with a space, and a host name of more than 253 characters. Deferred by [T10](closed/T10.md#review), because such an address fails visibly at the first request. Revisit trigger: [T12](open/T12.md) uses the addresses.
+None.

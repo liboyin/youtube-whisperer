@@ -74,6 +74,7 @@ def test_an_address_is_normalized(raw, expected):
     'http://collector.invalid\n', 'http://collec tor.invalid', 'http://user:owned-secret@collector.invalid',
     'http://<host>.invalid:8000', 'http://collector.invalid\\api', 'http://collector.invalid:0',
     'http://-collector.invalid', 'http://collector..invalid', 'http://192.0.2.999', 'http://192.0.2',
+    'http://[fe80::1%eth 0]:8000', 'http://' + '.'.join(['a' * 63] * 4),
 ])
 @pytest.mark.parametrize('name', [
     'COORDINATOR_COLLECTOR_URL', 'COORDINATOR_MAC_URL', 'COORDINATOR_CUDA_URL', 'COORDINATOR_AZURE_URL',

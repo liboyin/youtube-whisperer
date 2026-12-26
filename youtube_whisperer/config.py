@@ -99,14 +99,14 @@ def _base_url(environ: Mapping[str, str], name: str) -> str | None:
     if parts is not None and parts.scheme in ('http', 'https') and _is_host(parts.hostname or '') and port != 0:
         host = f'[{parts.hostname}]' if ':' in (parts.hostname or '') else parts.hostname
         address = f'{parts.scheme}://{host}' + ('' if port is None else f':{port}')
-        if raw.removesuffix('/').lower() == address:
+        if raw.removesuffix('/').lower() == address and ' ' not in raw:
             return address
     raise SettingsError(f'{name} must be a plain address, such as http://192.0.2.1:8000')
 
 
 def _is_host(host: str) -> bool:
     """Return whether a host is an IP address or a well-formed name, so that a placeholder is refused."""
-    if _HOST_NAME.fullmatch(host) and not host.rstrip('.').rsplit('.', 1)[-1].isdigit():
+    if len(host) <= 253 and _HOST_NAME.fullmatch(host) and not host.rstrip('.').rsplit('.', 1)[-1].isdigit():
         return True
     try:
         ipaddress.ip_address(host)

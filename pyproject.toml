@@ -12,12 +12,12 @@ authors = [
 ]
 dependencies = [
   "fastapi",
+  "httpx2",
   "uvicorn",
 ]
 
 [dependency-groups]
 dev = [
-  "httpx2",
   "mypy",
   "pytest",
   "pytest-cov",

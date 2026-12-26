@@ -6,7 +6,7 @@
 - [tasks/TODO.md](tasks/TODO.md) owns the outstanding work.
 - [AGENTS.md](AGENTS.md) and [WORKFLOW.md](WORKFLOW.md) own the working standards.
 
-**Status: the coordinator is incomplete.** It starts and reads its settings, but it accepts no jobs yet. The tasks T12 to T16 add the rest.
+**Status: the coordinator is incomplete.** It starts and reads its settings, but it accepts no jobs yet. The tasks T13 to T16 add the rest.
 
 **The old system.** Its last version, which downloads and transcribes by itself, has the Git tag `monolith-final`. Use the README, the code and the Compose files of that tag to run it. [Switch-over](DESIGN.md#switch-over) says how to do that without losing its queue.
 

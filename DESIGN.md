@@ -312,7 +312,7 @@ The devcontainer is where agents work, so it never inherits the production mount
 
 ## Coordinator redesign
 
-**Accepted requirements, partly implemented (2026-12-26).** T12 to T16 add the parts that are missing. This repository becomes a coordinator that calls two separate services over HTTP. `youtube-collector` downloads videos and captions, and `media-transcriber` transcribes media. T10 (the foundation) has replaced the code of the old system. Every other section except [Engineering governance](#engineering-governance) now describes only that system, at the tag `monolith-final`, until the [switch-over](#switch-over). [D50](#d50), [D52](#d52) and [D55](#d55), on dependencies and Git access, still hold for the coordinator.
+**Accepted requirements, partly implemented (2026-12-26).** T13 to T16 add the parts that are missing. This repository becomes a coordinator that calls two separate services over HTTP. `youtube-collector` downloads videos and captions, and `media-transcriber` transcribes media. T10 (the foundation) has replaced the code of the old system. Every other section except [Engineering governance](#engineering-governance) now describes only that system, at the tag `monolith-final`, until the [switch-over](#switch-over). [D50](#d50), [D52](#d52) and [D55](#d55), on dependencies and Git access, still hold for the coordinator.
 
 The IDs that start with C or M belong to the DESIGN of `youtube-collector` and of `media-transcriber`.
 
