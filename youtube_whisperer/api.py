@@ -1,6 +1,6 @@
 """The coordinator's FastAPI application (DESIGN "Coordinator API").
 
-The endpoints and the workflow loop are added by the tasks T13 and T14. Until then
+The task T14 adds the endpoints and starts the workflow loop. Until then
 the application only publishes its title and an empty API document.
 """
 

@@ -10,11 +10,11 @@ This file holds the recommended order, the constraints that several tasks share,
 
 The tasks below implement the [coordinator redesign](../DESIGN.md#coordinator-redesign):
 
-1. [T13](open/T13.md), then [T14](open/T14.md): the workflow loop, then the API.
+1. [T14](open/T14.md): the API and the process.
 2. [T15](open/T15.md): the offline end-to-end tests.
 3. [T16](open/T16.md): the switch-over, which also waits for the deployments of the services.
 
-[T10](closed/T10.md) (the foundation), [T11](closed/T11.md) (the job store) and [T12](closed/T12.md) (the service clients) are done.
+[T10](closed/T10.md) (the foundation), [T11](closed/T11.md) (the job store), [T12](closed/T12.md) (the service clients) and [T13](closed/T13.md) (the workflow loop) are done.
 
 These items are outside the sequence:
 
@@ -41,7 +41,6 @@ These items are outside the sequence:
 
 ## Open tasks
 
-- [T13](open/T13.md) — High. Workflow loop.
 - [T14](open/T14.md) — High. Coordinator API and process.
 - [T15](open/T15.md) — Medium. Offline end-to-end tests.
 - [T16](open/T16.md) — Medium. Switch over to the coordinator.

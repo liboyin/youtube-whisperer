@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from youtube_whisperer.config import Transcriber
 from youtube_whisperer.store import Captions, SrtOrigin
-from youtube_whisperer.submission import Language, srt_path, video_id_in_name
+from youtube_whisperer.submission import EntryRefusedError, Language, media_path, srt_path, video_id_in_name
 
 __all__ = [
     'Accepted', 'CollectorClient', 'Downloaded', 'Ended', 'Failed', 'Health', 'HealthState', 'NotFound', 'NotReceived',
@@ -394,7 +394,7 @@ class CollectorClient(_Service):
             return Failed(reasons or 'The collector reports a failure. Its details are no longer available')
         if item.state != 'done' or item.media is None or item.media.outcome not in ('downloaded', 'existing'):
             return Unexpected('The finished job holds an item without a result')
-        media = _published(item.media.path, video_id, '.mp4')
+        media = _checked_media(item.media.path, video_id)
         captions = _checked_captions(item.captions, video_id, ignore_captions, reasons)
         if media is None or captions is None:
             return Unexpected('The finished job names no usable file')
@@ -505,6 +505,15 @@ def _published(path: str | None, video_id: str, suffix: str) -> str | None:
     differ between the MP4 and an older SRT, so it is not compared.
     """
     return path if path and video_id_in_name(path) == video_id and path.endswith(suffix) else None
+
+
+def _checked_media(path: str | None, video_id: str) -> str | None:
+    """Return the MP4 of this video if the transcriber will accept its path as it is, or None."""
+    published = _published(path, video_id, '.mp4')
+    try:
+        return published if published is not None and media_path(published) == published else None
+    except EntryRefusedError:
+        return None
 
 
 def _checked_captions(captions: _Captions | None, video_id: str, ignored: bool, reasons: str) -> Captions | None:

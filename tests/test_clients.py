@@ -414,11 +414,13 @@ def test_a_failure_without_its_record_still_has_a_reason(service):
     download([item(media=('downloaded', None))]), download([item(media=('downloaded', '../x.mp4'))]),
     download([item(media=('downloaded', SRT))]), download([item(media=('downloaded', 'aaaaaaaaaaa - Title.mp4'))]),
     download([item(captions=('downloaded', 'aaaaaaaaaaa - Title.srt', None))]),
-    download([item(captions=('existing', MEDIA, None))]), download([item(captions=None)]),
+    download([item(captions=('existing', MEDIA, None))]),
+    download([item(media=('existing', f'{VIDEO} - a\\b.mp4'))]),
+    download([item(captions=None)]),
     download([item(captions=('downloaded', None, None))]), download([item(captions=(None, None, None))]),
     download([item(captions=('failed', None, None))]), download(id='c2'), download(kind='videos'),
 ], ids=['no-item', 'two-items', 'other-video', 'unfinished-item', 'no-media-outcome', 'failed-media', 'no-media-path',
-        'path-outside', 'srt-as-media', 'media-of-another-video', 'srt-of-another-video', 'media-as-srt',
+        'path-outside', 'srt-as-media', 'media-of-another-video', 'srt-of-another-video', 'media-as-srt', 'backslash',
         'no-captions', 'no-srt-path', 'no-caption-outcome', 'failed-captions',
         'other-job', 'other-kind'])
 def test_a_finished_download_that_makes_no_sense_is_unexpected(service, job):
