@@ -206,6 +206,16 @@ def test_a_lost_answer_is_unclear(service, submit, behave):
 
 
 @SUBMISSIONS
+def test_a_read_timeout_of_the_library_is_unclear_too(service, submit, monkeypatch):
+    """In normal use, the read timeout ends the wait for a silent service, long before the deadline does."""
+    monkeypatch.setattr(testee, 'READ_SECONDS', SHORT)
+    monkeypatch.setitem(globals(), 'SHORT', DEADLINE)  # so that the deadline cannot be what ends the request
+    service.behave = stall
+    result = submit(service)
+    assert isinstance(result, testee.Unclear) and 'ReadTimeout' in result.reason
+
+
+@SUBMISSIONS
 @pytest.mark.parametrize(('status', 'body', 'expected'), [
     (500, '', testee.Unclear), (503, '{"detail": "busy"}', testee.Unclear), (202, 'not json', testee.Unclear),
     (202, '{}', testee.Unclear), (202, '[]', testee.Unclear), (200, '', testee.Unclear),
