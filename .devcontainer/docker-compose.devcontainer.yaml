@@ -27,10 +27,15 @@ services:
     environment: !override
       CLAUDE_CONFIG_DIR: /home/ubuntu/persist/claude
       CODEX_HOME: /home/ubuntu/persist/codex
+    #
+    # dev_assets hides the folder ./assets of the bind-mounted workspace. It is the default media
+    # library of the old system, and .gitignore does not keep it out of a bind mount.
     volumes: !override
+      - dev_assets:/workspaces/youtube-whisperer/assets
       - dev_db:/var/lib/youtube-whisperer
       - dev_persist:/home/ubuntu/persist
 
 volumes:
+  dev_assets:
   dev_db:
   dev_persist:

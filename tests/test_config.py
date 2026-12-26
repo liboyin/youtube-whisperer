@@ -58,6 +58,9 @@ def test_a_missing_collector_is_an_error(environ):
     ('https://collector.invalid/', 'https://collector.invalid'),
     ('HTTP://Collector.Invalid:8000/', 'http://collector.invalid:8000'),
     ('http://[2001:db8::1]:8000', 'http://[2001:db8::1]:8000'),
+    ('http://192.0.2.1:65535', 'http://192.0.2.1:65535'),
+    ('http://youtube_collector:8000', 'http://youtube_collector:8000'),
+    ('http://mac', 'http://mac'),
 ])
 def test_an_address_is_normalized(raw, expected):
     """A trailing slash and letter case do not matter, so that a path can be appended to every address."""
@@ -69,6 +72,8 @@ def test_an_address_is_normalized(raw, expected):
     'http://collector.invalid?x=1', 'http://collector.invalid#x', 'http://collector.invalid:port',
     'http://collector.invalid:99999', 'http://collector.invalid:', 'http://[broken', ' http://collector.invalid',
     'http://collector.invalid\n', 'http://collec tor.invalid', 'http://user:owned-secret@collector.invalid',
+    'http://<host>.invalid:8000', 'http://collector.invalid\\api', 'http://collector.invalid:0',
+    'http://-collector.invalid', 'http://collector..invalid', 'http://192.0.2.999', 'http://192.0.2',
 ])
 @pytest.mark.parametrize('name', [
     'COORDINATOR_COLLECTOR_URL', 'COORDINATOR_MAC_URL', 'COORDINATOR_CUDA_URL', 'COORDINATOR_AZURE_URL',

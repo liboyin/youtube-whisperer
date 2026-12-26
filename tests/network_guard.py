@@ -31,7 +31,7 @@ class ExternalNetworkError(OSError):
 
 
 def is_loopback(host: object) -> bool:
-    """Return whether a host names loopback: ``None``, ``localhost`` or a name under it, or a loopback address."""
+    """Return whether a host names loopback: ``None``, ``localhost`` itself, or a loopback address."""
     if host is None:
         return True
     if isinstance(host, bytes):
@@ -39,7 +39,7 @@ def is_loopback(host: object) -> bool:
     if not isinstance(host, str):
         return False
     name = host.lower()
-    if name in LOOPBACK_NAMES or name.rstrip('.').endswith('.localhost'):
+    if name in LOOPBACK_NAMES:
         return True
     try:
         return ipaddress.ip_address(name.split('%', 1)[0]).is_loopback

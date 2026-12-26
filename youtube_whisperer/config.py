@@ -4,6 +4,8 @@ This is the only module that reads the environment. Every other component takes 
 parameters, so tests never depend on the process environment.
 """
 
+import ipaddress
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -12,6 +14,9 @@ from typing import Self
 from urllib.parse import urlsplit
 
 __all__ = ['DEFAULT_DATABASE', 'Settings', 'SettingsError', 'Transcriber']
+
+# A host name as DNS and Docker use it. Docker's service names may hold underscores.
+_HOST_NAME = re.compile(r'(?!-)[a-z0-9_-]{1,63}(?<!-)(?:\.(?!-)[a-z0-9_-]{1,63}(?<!-))*\.?', re.ASCII)
 
 DEFAULT_DATABASE = Path('/var/lib/youtube-whisperer/coordinator.sqlite3')
 
@@ -75,8 +80,8 @@ class Settings:
 def _base_url(environ: Mapping[str, str], name: str) -> str | None:
     """Return a service's base URL without a trailing slash, or None when it is unset.
 
-    Only the form is checked, because a service that is down must not stop the coordinator. The
-    message does not repeat the value, which could hold a password.
+    Only the form is checked, without a name lookup, because a service that is down must not stop the
+    coordinator. The message does not repeat the value, which could hold a password.
 
     Raises:
         SettingsError: If the value is not ``http://host[:port]`` or its HTTPS form.
@@ -90,13 +95,24 @@ def _base_url(environ: Mapping[str, str], name: str) -> str | None:
     except ValueError:
         parts = None
     # Rebuilding the address from its host and port rejects credentials, a path, a query, a
-    # fragment, spaces and an empty port in one comparison.
-    if parts is not None and parts.scheme in ('http', 'https') and parts.hostname:
-        host = f'[{parts.hostname}]' if ':' in parts.hostname else parts.hostname
+    # fragment, surrounding spaces and an empty port in one comparison.
+    if parts is not None and parts.scheme in ('http', 'https') and _is_host(parts.hostname or '') and port != 0:
+        host = f'[{parts.hostname}]' if ':' in (parts.hostname or '') else parts.hostname
         address = f'{parts.scheme}://{host}' + ('' if port is None else f':{port}')
-        if raw.removesuffix('/').lower() == address and not any(character.isspace() for character in raw):
+        if raw.removesuffix('/').lower() == address:
             return address
     raise SettingsError(f'{name} must be a plain address, such as http://192.0.2.1:8000')
+
+
+def _is_host(host: str) -> bool:
+    """Return whether a host is an IP address or a well-formed name, so that a placeholder is refused."""
+    if _HOST_NAME.fullmatch(host) and not host.rstrip('.').rsplit('.', 1)[-1].isdigit():
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def _port(raw: str) -> int:

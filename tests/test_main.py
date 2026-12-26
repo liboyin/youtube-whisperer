@@ -1,5 +1,6 @@
 """Tests for the entry point ``python3 -m youtube_whisperer``."""
 
+import os
 import runpy
 import sys
 from unittest.mock import patch
@@ -14,6 +15,13 @@ ENVIRON = {
     'COORDINATOR_HOST': '127.0.0.1',
     'COORDINATOR_PORT': '9123',
 }
+
+
+@pytest.fixture(autouse=True)
+def no_inherited_settings(monkeypatch):
+    """Remove every setting that the shell exports, so that only a test's own settings count."""
+    for name in [name for name in os.environ if name.startswith('COORDINATOR_')]:
+        monkeypatch.delenv(name)
 
 
 def test_main_serves_one_process_at_the_configured_address():
@@ -34,9 +42,8 @@ def test_main_does_not_serve_with_invalid_settings():
     run.assert_not_called()
 
 
-def test_the_command_exits_with_a_short_message_on_invalid_settings(monkeypatch, capsys):
+def test_the_command_exits_with_a_short_message_on_invalid_settings(capsys):
     """An operator sees the variable to fix, and no traceback."""
-    monkeypatch.delenv('COORDINATOR_COLLECTOR_URL', raising=False)
     with patch.object(testee.uvicorn, 'run') as run, patch.object(testee.logging, 'basicConfig'), \
             pytest.raises(SystemExit) as stopped:
         testee.cli()

@@ -90,6 +90,8 @@ def test_the_dev_container_has_its_own_storage_and_no_service_address(render):
     assert not app.get('ports')
     assert app['restart'] == 'no'
     assert set(app['environment']) == {'CLAUDE_CONFIG_DIR', 'CODEX_HOME'}
+    # The workspace is bind-mounted, so only a volume over ./assets hides the old system's default media library.
     assert {(volume['source'], volume['target']) for volume in app['volumes']} == {
+        ('dev_assets', '/workspaces/youtube-whisperer/assets'),
         ('dev_db', '/var/lib/youtube-whisperer'), ('dev_persist', '/home/ubuntu/persist'),
     }

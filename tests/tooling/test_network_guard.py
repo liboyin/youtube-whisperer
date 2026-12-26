@@ -31,7 +31,7 @@ class OkHandler(BaseHTTPRequestHandler):
 
 
 @pytest.mark.parametrize('host', [
-    None, 'localhost', 'LOCALHOST.', 'api.localhost', b'localhost', '127.0.0.1', '127.8.9.10', b'127.0.0.1', '::1',
+    None, 'localhost', 'LOCALHOST.', b'localhost', '127.0.0.1', '127.8.9.10', b'127.0.0.1', '::1',
 ])
 def test_is_loopback_accepts_loopback(host):
     """Loopback names and addresses are allowed."""
@@ -40,7 +40,7 @@ def test_is_loopback_accepts_loopback(host):
 
 @pytest.mark.parametrize('host', [
     '192.0.2.1', '2001:db8::1', 'example.invalid', '', '0.0.0.0', '::', 'localhost.example.invalid',
-    'notlocalhost', 42,
+    'notlocalhost', 'api.localhost', 42,
 ])
 def test_is_loopback_rejects_everything_else(host):
     """Everything else, including the unspecified addresses and look-alike names, is refused."""
