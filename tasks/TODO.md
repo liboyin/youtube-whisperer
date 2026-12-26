@@ -10,7 +10,7 @@ This file holds the recommended order, the constraints that several tasks share,
 
 The tasks below implement the [coordinator redesign](../DESIGN.md#coordinator-redesign):
 
-1. [T10](open/T10.md): the foundation. It waits for the second design review and the user's approval.
+1. [T10](open/T10.md): the foundation.
 2. [T11](open/T11.md) and [T12](open/T12.md): the store and the service clients, which are independent of each other.
 3. [T13](open/T13.md), then [T14](open/T14.md): the workflow loop, then the API.
 4. [T15](open/T15.md): the offline end-to-end tests.
@@ -21,7 +21,7 @@ These items are outside the sequence:
 - NB31 (Compose repetition) becomes obsolete with T10, so it is not worth doing first.
 - The [transcription redesign handoff](../TRANSCRIPTION_REDESIGN.md) is the history of the coordinator redesign.
 - T12 needs the contract of T28 in `media-transcriber` (submission IDs).
-- For the coordinator tasks, [D63](../DESIGN.md#d63) to [D75](../DESIGN.md#d75) replace the older product decisions. The next two rules bind any other task.
+- For the coordinator tasks, [D63](../DESIGN.md#d63) to [D78](../DESIGN.md#d78) replace the older product decisions. The next two rules bind any other task.
 - The settled decisions bind every task. Examples are file naming ([D47](../DESIGN.md#d47)), playlist continuation ([D17](../DESIGN.md#d17)), caption errors ([D16](../DESIGN.md#d16)), and compatibility, resource ownership, settings lifetime and worker identity ([D18](../DESIGN.md#d18) to [D21](../DESIGN.md#d21)).
 - Keep the existing Python entry points and all accepted product behavior. The translation interfaces that [D23](../DESIGN.md#d23) and [D24](../DESIGN.md#d24) removed are the only exception.
 
@@ -45,7 +45,7 @@ These items are outside the sequence:
 
 ## Open tasks
 
-- [T10](open/T10.md) — High, blocked on the second design review. Replace the current system with the coordinator's foundation.
+- [T10](open/T10.md) — High. Replace the current system with the coordinator's foundation.
 - [T11](open/T11.md) — High. Job store and submission rules.
 - [T12](open/T12.md) — High. Clients for the collector and the transcribers.
 - [T13](open/T13.md) — High. Workflow loop.

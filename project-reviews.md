@@ -39,6 +39,31 @@ The main agent checked the main findings against the code. The user approved the
 | Compose secrets, firewall checks and address checks at startup | Codex | Not adopted, because they exceed the needs of one user on a home LAN. T27 still keeps the key out of logs and messages. |
 | A warning for an MP4 and an SRT with different titles | Codex | Not adopted. The job shows both paths. |
 
+### Second coordinator design review — 2026-12-26
+
+Codex and Gemini reviewed the changed design at `6d7734d`, with `30b56a2` of `media-transcriber` and `7ae33db` of `youtube-collector`. Codex also ran a small experiment on SQLite retention with synthetic data. Neither ran a service, a gate or a real check. Both concluded again that the design is ready after fixes, and both recommended starting the implementation.
+
+The main agent checked the blocking findings against the code. The user approved these dispositions on 2026-12-26.
+
+| Finding | Reviewers | Disposition |
+|---|---|---|
+| A repeat with the same submission ID can still create a second job, if retention is short, the database is new, or the default profile changed | both, Blocking | [D76](DESIGN.md#d76): no repeat, only a search. This makes a guaranteed retention, a database identifier and an answer of 409 unnecessary. |
+| A connection that fails after an unclear send made the job cancellable again | both | Resolved by D76, because there is no second send |
+| The 6-day limit could end a job that still waits at a sleeping transcriber | Codex, Blocking | Resolved by D76: the search waits until the transcriber answers |
+| The reservation of a cancelled download could stay forever, end too early, or be deleted by retention | both, Blocking | [D77](DESIGN.md#d77) |
+| A job at a machine that is gone has no end | follows from Codex's operator action | [D78](DESIGN.md#d78) |
+| The name of the Azure engine was open | both, Gemini Blocking | `azure-speech` |
+| A file name that looks like a video ID could block an unrelated file | Gemini | Fixed in [Submission](DESIGN.md#submission) |
+| Open transitions, status codes, unexpected answers and malformed entries | both | Fixed in the design, T11, T12 and T14 |
+| A replaced media file can get the wrong transcript | Codex | A rule for the user in [Submission](DESIGN.md#submission) |
+| The way back missed the start command, the `.env` and unfinished coordinator jobs | both | Fixed in [Switch-over](DESIGN.md#switch-over) |
+| Schema changes after the Mac deployment would make its database unusable | Codex | T27 and T28 of `media-transcriber` come before its T11 |
+| A crash after publication can leave a complete SRT of a failed Azure job | Codex | The failure message says so, in T27 of `media-transcriber` |
+| A rotation warning about cookies could clear without a new check | Codex | Fixed in T44 of `youtube-collector`, which also drops the date of the cookie file |
+| The GPU is no longer checked before each job | Codex | Not adopted. A lost GPU fails the job with the engine's reason. |
+
+The record of the first review above says that both agents read code and documents only. Both had also run small experiments on synthetic data.
+
 ### Full-project assessment — 2026-09-12
 
 Reviewed tracked application code, tests, packaging, containers, shell helpers, and documentation at **2f784f2da4b61cf773041f1e90cc5262905c4c06**, in Docker on Python 3.12.3. Three independent assessment agents covered runtime/recovery/API, media/output correctness, and tests/build/operations; the main agent consolidated findings and independently checked the cited source. This was an assessment of existing behavior, not the formal pre-commit review of an application change.
