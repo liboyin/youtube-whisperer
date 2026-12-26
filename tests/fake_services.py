@@ -183,7 +183,7 @@ class FakeCollector(FakeService):
         if video.fails:
             item['state'] = 'failed'
             category, message = {
-                'download': ('blocked', 'HTTP Error 403: Forbidden'),
+                'download': ('internal', 'HTTP Error 403: Forbidden'),
                 'publication': ('filesystem', 'No space left on device'),
             }[video.fails]
             self._fail(job, item, 'media', category, message)

@@ -308,6 +308,8 @@ def test_a_refused_connection_of_the_process_fails_its_test(tmp_path):
     made = CoordinatorProcess(tmp_path, ['-c', code])
     with patch.object(made, 'request', return_value={'healthy': True}):  # it serves nothing
         made.start()
-    made.process.wait(20)
     with pytest.raises(AssertionError, match='192.0.2.1'):
-        made.kill()
+        try:
+            made.process.wait(20)
+        finally:
+            made.kill()
