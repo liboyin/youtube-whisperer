@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import sqlite3
+from unittest.mock import patch
 
 import pytest
 
@@ -706,6 +707,24 @@ def test_a_download_is_not_repeated_after_the_request_to_stop(world):
     world.collector.answers['unfinished'] = Ended()
     world.collect()
     assert world.job(job_id).collector_job_id == 'c2'
+
+
+def test_a_request_to_stop_during_the_choice_of_the_next_job_prevents_the_send(world):
+    """The signal can come while the database is read. The job then stays ready for the next start."""
+    asked = []
+    world.restart(stop_requested=lambda: bool(asked))
+    job_id = world.submit(path='a.mp4')
+    read = world.store.jobs
+
+    def jobs(*states):
+        found = read(*states)
+        if states == (S.READY,):
+            asked.append(True)
+        return found
+
+    with patch.object(world.store, 'jobs', jobs):
+        world.transcribe()
+    assert (world.state(job_id), world.transcribers[MAC].named('submit')) == (S.READY, [])
 
 
 def test_a_wake_up_ends_the_pause(world):

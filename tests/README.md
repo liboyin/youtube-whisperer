@@ -18,6 +18,12 @@ Shared fixtures live in `conftest.py` files:
 - `tests/conftest.py` also refuses `os._exit` in every test (`process_exits`). Take a deliberate attempt with `process_exits.take()`.
 - `tests/tooling/conftest.py` builds the owned subprocess environment for the tests of shell tools.
 
+Helper modules for tests with a real process:
+
+- `tests/fake_services.py` imitates the collector and a transcriber at the revisions that it names. Compare it with a service when that service changes its API.
+- `tests/coordinator_process.py` starts, ends and calls a coordinator on test-owned storage.
+- `tests/quick_coordinator.py` is the real entry point with short pauses.
+
 ## Owned state
 
 - Use test-owned state for filesystem paths, environment variables, settings and service clients.

@@ -6,7 +6,7 @@
 - [tasks/TODO.md](tasks/TODO.md) owns the outstanding work.
 - [AGENTS.md](AGENTS.md) and [WORKFLOW.md](WORKFLOW.md) own the working standards.
 
-**Status: the coordinator is complete but untried.** It is tested against fake services only. The tasks T15 and T16 add end-to-end tests and the switch-over. Until then, the old system does the work.
+**Status: the coordinator is complete but untried.** It is tested against fake services only. [T16](tasks/open/T16.md) is the switch-over. Until then, the old system does the work.
 
 **The old system.** Its last version, which downloads and transcribes by itself, has the Git tag `monolith-final`. Use the README, the code and the Compose files of that tag to run it. [Switch-over](DESIGN.md#switch-over) says how to do that without losing its queue.
 
@@ -164,6 +164,7 @@ The script runs these gates in order, and stops at the first failure:
 - Tests run in random order. Reproduce an ordering failure with the printed `--randomly-seed=<seed>`.
 - For focused checks, use `pytest --no-cov <paths>`. The option avoids the coverage failure that a partial selection causes.
 - The tests of the Compose files run `docker-compose config`, which needs no Docker daemon.
+- `tests/test_end_to_end.py` runs the coordinator's real process between fakes of the services, over loopback HTTP. No test contacts a real service.
 - [tests/README.md](tests/README.md) owns how tests are written.
 
 ## Operational Notes

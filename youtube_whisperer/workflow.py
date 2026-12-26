@@ -248,11 +248,12 @@ class Workflow:
             if job.transcriber is name:
                 await self._advance_transcription(client, job)
                 break
-        if health.state is not HealthState.UP or self._stopping:
+        if health.state is not HealthState.UP:
             return
         for job in self._store.jobs(JobState.READY):
             if job.transcriber is name:
-                await self._send_transcription(client, job)
+                if not self._stopping:  # directly before the intent, because a signal can come during the query
+                    await self._send_transcription(client, job)
                 return
 
     async def _send_transcription(self, client: TranscriberClient, job: Job) -> None:
