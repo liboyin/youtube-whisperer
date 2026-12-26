@@ -91,8 +91,8 @@ def coordinator(tmp_path, transcriber, loopback_server):
     try:
         yield made
     finally:
-        made.kill()
         transcriber.open_gates()
+        made.kill()
 
 
 FILE = {'path': 'a.mp4', 'language': 'en-US', 'transcriber': 'mac'}

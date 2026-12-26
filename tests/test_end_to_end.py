@@ -4,6 +4,9 @@ Each scenario starts at the API, as the user does, and ends with what the user c
 costs money, and each test ends with the rules that hold in every scenario.
 """
 
+from pathlib import Path
+from unittest.mock import patch
+
 import pytest
 from coordinator_process import QUICK, CoordinatorProcess, wait_until
 from fake_services import Failure, FakeCollector, FakeTranscriber, Video
@@ -59,9 +62,9 @@ def world(tmp_path, loopback_server):
         made.coordinator.start()
         yield made
     finally:
-        made.coordinator.kill()
         for fake in (made.collector, *made.transcribers.values()):
             fake.open_gates()
+        made.coordinator.kill()
     made.check_rules()
 
 
@@ -166,12 +169,13 @@ def test_a_wrong_address_gets_no_job(world):
 # Failures
 
 
-def test_a_failed_download_is_not_transcribed(world):
-    """The SRT was published before the MP4 failed, so the captions alone would look like a success."""
-    world.collector.videos[VIDEO] = Video(captions='downloaded', fails=True)
+@pytest.mark.parametrize(('step', 'reason'), [('download', '403'), ('publication', 'No space left')])
+def test_a_failed_download_is_not_transcribed(world, step, reason):
+    """The SRT is published before the MP4. If only the MP4 fails, the captions alone would look like a success."""
+    world.collector.videos[VIDEO] = Video(captions='downloaded', fails=step)
     [job_id] = world.coordinator.submit(world.video())
     job = world.coordinator.wait_for(job_id, 'failed')
-    assert '403' in job['error'] and SRT in world.share
+    assert reason in job['error'] and (SRT in world.share) is (step == 'publication')
     assert (job['srt_path'], job['media_path']) == (None, None)
     assert not any(fake.submissions for fake in world.transcribers.values())
 
@@ -243,25 +247,30 @@ def test_giving_up_a_job_frees_its_transcriber(world):
 def test_a_killed_coordinator_never_pays_twice(world, lost):
     """It dies after the transcriber has the job, and before it has saved the job's ID.
 
-    The next process finds the job by its label. If the transcriber has lost the job, the result is unknown, and
-    nothing is sent again.
+    The next process finds the job by its label, although an earlier job for the same file is in the list too. If the
+    transcriber has lost the job, the result is unknown, and nothing is sent again.
     """
-    azure = world.transcribers['azure']
+    azure, entry = world.transcribers['azure'], world.file('a.mp4', 'azure')
+    azure.failures['a.mp4'] = Failure()
+    [earlier] = world.coordinator.submit(entry)
+    world.coordinator.wait_for(earlier, 'failed')
+    azure.failures.clear()
+    azure.received.clear()
     azure.answer_gate.clear()
-    [job_id] = world.coordinator.submit(world.file('a.mp4', 'azure'))
+    [job_id] = world.coordinator.submit(entry)
     assert azure.received.wait(20)
     world.coordinator.kill()
     azure.answer_gate.set()
     if lost:
-        azure.forget()
+        azure.forget_last()
     world.coordinator.start()
     job = world.coordinator.wait_for(job_id, 'failed' if lost else 'done')
     world.rounds(azure)
-    assert len(azure.submissions) == 1
+    assert len(azure.submissions) == 2
     if lost:
-        assert 'Result unknown' in job['error'] and azure.runs == []
+        assert 'Result unknown' in job['error'] and azure.runs == ['a.mp4']
     else:
-        assert (job['srt_origin'], azure.runs) == ('transcribed', ['a.mp4'])
+        assert (job['srt_origin'], azure.runs) == ('transcribed', ['a.mp4', 'a.mp4'])
 
 
 def test_a_killed_coordinator_continues_its_download(world):
@@ -271,8 +280,34 @@ def test_a_killed_coordinator_continues_its_download(world):
     assert world.collector.received.wait(20)
     world.coordinator.kill()
     world.collector.answer_gate.set()
+    world.collector.read()  # the job runs now
+    world.collector.busy = True
     world.coordinator.start()
+    world.rounds(world.collector)
+    assert [job['state'] for job in world.collector.jobs] == ['running']  # and there is no repeat beside it
+    world.collector.busy = False
     assert world.coordinator.wait_for(job_id, 'done')['srt_origin'] == 'transcribed'
     first, repeat = (job['items'][0]['media']['outcome'] for job in world.collector.jobs)
     assert (first, repeat) == ('downloaded', 'existing')
     assert world.transcribers['mac'].runs == [MEDIA]
+
+
+# The check of the process
+
+
+def test_a_refused_connection_of_the_process_fails_its_test(tmp_path):
+    """The code under test can swallow the guard's error. This process does, and then ends."""
+    code = (
+        'import contextlib, socket, sys\n'
+        f'sys.path.insert(0, {str(Path(__file__).parent)!r})\n'
+        'import network_guard\n'
+        'network_guard.guard_process()\n'
+        'with contextlib.suppress(OSError):\n'
+        "    socket.create_connection(('192.0.2.1', 9), timeout=1)\n"
+    )
+    made = CoordinatorProcess(tmp_path, ['-c', code])
+    with patch.object(made, 'request', return_value={'healthy': True}):  # it serves nothing
+        made.start()
+    made.process.wait(20)
+    with pytest.raises(AssertionError, match='192.0.2.1'):
+        made.kill()

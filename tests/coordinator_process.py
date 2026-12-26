@@ -11,6 +11,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import network_guard
+
 import youtube_whisperer
 
 WAIT_SECONDS = 20.0
@@ -38,7 +40,7 @@ class CoordinatorProcess:
     def __init__(self, directory, arguments, **addresses):
         """Reserve a port. Nothing runs before `start`."""
         self.directory, self.arguments, self.addresses = directory, arguments, addresses
-        self.database = directory / 'jobs.sqlite3'
+        self.database, self.log = directory / 'jobs.sqlite3', directory / 'log'
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             self.port = sock.getsockname()[1]
@@ -46,7 +48,7 @@ class CoordinatorProcess:
 
     def start(self):
         """Start the process, and wait until it answers."""
-        with open(self.directory / 'log', 'a') as log:
+        with open(self.log, 'a') as log:
             self.process = subprocess.Popen(
                 [sys.executable, *self.arguments], cwd=self.directory, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 env={
@@ -56,7 +58,7 @@ class CoordinatorProcess:
                     'COORDINATOR_PORT': str(self.port), **self.addresses,
                 },
             )
-        wait_until(lambda: self.request('GET', '/health'), f'the coordinator: {self.directory / "log"}')
+        wait_until(lambda: self.request('GET', '/health'), f'the coordinator: {self.log}')
 
     def request(self, method, path, body=None):
         """Return the JSON of an answer, also of an error, or None if the process does not answer."""
@@ -94,8 +96,12 @@ class CoordinatorProcess:
         self.process.send_signal(signal.SIGTERM)
 
     def kill(self):
-        """End the process at once, as a crash does."""
-        if self.process is not None and self.process.poll() is None:
+        """End the process at once, as a crash does, and require that it never tried to reach beyond loopback."""
+        if self.process is None:
+            return
+        if self.process.poll() is None:
             self.process.kill()
-        if self.process is not None:
-            self.process.wait(WAIT_SECONDS)
+        self.process.wait(WAIT_SECONDS)
+        # The code under test may swallow the guard's error, so the log decides.
+        refused = [line for line in self.log.read_text().splitlines() if network_guard.MARKER in line]
+        assert not refused, refused

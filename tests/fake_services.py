@@ -1,8 +1,9 @@
 """Fakes of the two services over real HTTP, with their state machines and the shape of their answers.
 
 They imitate `youtube-collector` at `ad7a973` and `media-transcriber` at `c1748a4`: the fields of a job, the order
-in which files appear, and what each read can show. A job takes one step whenever it is read, so a test needs no
-clock. Everything that can cost money or traffic is counted.
+in which files appear, and what each read can show. That transcriber has no Azure engine yet. The engine name, the
+locales and the failure categories of Azure follow the draft `10cf011` of T27 there. A job takes one step whenever
+it is read, so a test needs no clock. Everything that can cost money or traffic is counted.
 """
 
 import contextlib
@@ -28,7 +29,7 @@ class FakeService:
         answer_gate: Cleared by a test to hold back the answers to submissions. The job exists by then.
         health_asked: Set once `/health` was asked.
         received: Set once a submission has created a job.
-        submissions: Every accepted submission, also after `forget`.
+        submissions: Every accepted submission, also after `forget_last`.
     """
 
     def __init__(self, share):
@@ -46,10 +47,10 @@ class FakeService:
         self.health_gate.set()
         self.answer_gate.set()
 
-    def forget(self):
-        """Lose every job, as with a new database."""
+    def forget_last(self):
+        """Lose the newest job, and keep the earlier ones."""
         with self.lock:
-            self.jobs.clear()
+            self.jobs.pop()
 
     def handler(self):
         """Return the request handler of this service."""
@@ -123,12 +124,12 @@ class FakeService:
 
 @dataclass
 class Video:
-    """What YouTube offers for a video, and how the collector ends its item."""
+    """What YouTube offers for a video, and the step in which the collector fails: `download` or `publication`."""
 
     title: str = 'Title'
     captions: str = 'unavailable'
     kind: str = 'manual'
-    fails: bool = False
+    fails: str | None = None
 
 
 class FakeCollector(FakeService):
@@ -163,7 +164,11 @@ class FakeCollector(FakeService):
         }
 
     def step(self, job):
-        """Move a job one state further. The SRT is published before the MP4, as in the collector (C57)."""
+        """Move a job one state further.
+
+        As in the collector (C57), the captions come after the download and before the publication of the MP4. So
+        only a failed publication can leave an SRT.
+        """
         [item] = job['items']
         if job['state'] == 'queued':
             job['state'] = item['state'] = 'running'
@@ -173,11 +178,15 @@ class FakeCollector(FakeService):
         video = self.videos.get(item['video_id'], Video())
         stem = f'{item["video_id"]} - {video.title}'
         job['state'], item['title'] = 'finished', video.title
-        if 'captions' in item:
+        if 'captions' in item and video.fails != 'download':
             item['captions'] = self._captions(job, item, video, f'{stem}.srt')
         if video.fails:
             item['state'] = 'failed'
-            self._fail(job, item, 'media', 'blocked', 'HTTP Error 403: Forbidden')
+            category, message = {
+                'download': ('blocked', 'HTTP Error 403: Forbidden'),
+                'publication': ('filesystem', 'No space left on device'),
+            }[video.fails]
+            self._fail(job, item, 'media', category, message)
             item['media'] = {'outcome': 'failed', 'path': None}
         else:
             item['state'] = 'done'
