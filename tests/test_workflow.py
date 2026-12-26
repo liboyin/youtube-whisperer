@@ -652,8 +652,9 @@ def test_a_database_error_ends_the_workflow(world, monkeypatch, path):
 
     monkeypatch.setattr(world.store, 'begin_download', broken)
     monkeypatch.setattr(world.store, 'begin_transcription', broken)
+    # A swallowed error would run for ever. A correct run ends at its first round.
     with pytest.raises(ExceptionGroup) as raised:
-        asyncio.run(world.flow.run())
+        asyncio.run(asyncio.wait_for(world.flow.run(), 5))
     assert raised.group_contains(sqlite3.OperationalError, match='disk full')
 
 
