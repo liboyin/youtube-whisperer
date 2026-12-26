@@ -14,6 +14,31 @@ Gate results at that revision: 197 tests pass, mypy reports no issues across 27 
 
 **Validated** means source inspection or a recorded command at that revision supported the finding. **Not independently validated** identifies work accepted from a user request without separate evidence. Revalidate affected claims and remedies against the execution revision.
 
+### Coordinator design review — 2026-12-26
+
+Two agents, Codex and Gemini, each reviewed the coordinator requirements at `69f32a8`, with the uncommitted drafts of T10 to T16. The scope included T27 of `media-transcriber` at `544f721`, and C64 and T44 of `youtube-collector` on top of `b4c8adf`. Both read code and documents only, and ran no service, gate or real check. Both concluded that the design is ready after fixes.
+
+The main agent checked the main findings against the code. The user approved these dispositions on 2026-12-26.
+
+| Finding | Reviewers | Disposition |
+|---|---|---|
+| A repeated submission after a lost answer creates a second job, and can bill Azure twice | both, Blocking | Fixed by [D73](DESIGN.md#d73) for the transcriber. Not changed for the collector, whose cost C46 accepts. |
+| Captions were checked before the state of the collector's item, so a failed MP4 could count as done | both, Blocking | Fixed in [Workflow of a job](DESIGN.md#workflow-of-a-job) |
+| Two media files can lead to one SRT, and a video's path is unknown until its download ends | both, Blocking | Fixed in [Submission](DESIGN.md#submission) |
+| A cancelled download released its video while the collector still worked on it | Codex, Blocking | Fixed in [Waiting, failures and cancellation](DESIGN.md#waiting-failures-and-cancellation) |
+| Jobs that the user sends directly to a transcriber escape the coordinator's rules | Codex, Blocking | An operating rule, [D74](DESIGN.md#d74), and no lock |
+| Azure recognition cannot be stopped, and the store does not record the engine of a job | both | Added to T27 of `media-transcriber` |
+| The shape of the collector's cookie warnings was open | Gemini, Blocking | Fixed in T43 and T44 of `youtube-collector`. The coordinator treats `warnings` as optional. |
+| The switch-over could start the old system with an empty queue | both | Fixed in [Switch-over](DESIGN.md#switch-over) |
+| A `ready` state, an unhealthy status, an engine check, HTTP status codes, missing failure records, independent requests for each service | both | Fixed in the design and in T11 to T14 |
+| An empty transcription counts as a success | Codex | Changed by [D75](DESIGN.md#d75) |
+| Whisper's rejected phrases would apply to Azure | both | Whisper only, by M36 of `media-transcriber` |
+| `en` does not prefer `en-US` | Gemini | Fixed: `en-US`, then `en` |
+| Outdated statements in the other two repositories | both | Corrected there |
+| Committed OpenAPI copies in T15 | reviewers disagreed | Dropped. The clients check responses strictly, and T16 tests the deployed services. |
+| Compose secrets, firewall checks and address checks at startup | Codex | Not adopted, because they exceed the needs of one user on a home LAN. T27 still keeps the key out of logs and messages. |
+| A warning for an MP4 and an SRT with different titles | Codex | Not adopted. The job shows both paths. |
+
 ### Full-project assessment — 2026-09-12
 
 Reviewed tracked application code, tests, packaging, containers, shell helpers, and documentation at **2f784f2da4b61cf773041f1e90cc5262905c4c06**, in Docker on Python 3.12.3. Three independent assessment agents covered runtime/recovery/API, media/output correctness, and tests/build/operations; the main agent consolidated findings and independently checked the cited source. This was an assessment of existing behavior, not the formal pre-commit review of an application change.
