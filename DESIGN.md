@@ -9,6 +9,7 @@ Decisions are grouped by topic and retain their D identifiers for backlog refere
 - [Task submission, queues and recovery](#task-submission-queues-and-recovery)
 - [Media and subtitle behavior](#media-and-subtitle-behavior)
 - [Deployment and configuration](#deployment-and-configuration)
+- [Coordinator redesign](#coordinator-redesign), accepted but not implemented
 - [Engineering governance](#engineering-governance)
 
 ## Product scope and trust
@@ -223,7 +224,7 @@ Whisper decoding passes the input path to ffmpeg and captures the complete mono 
 
 | ID | Accepted decision and rationale | Applies to |
 |---|---|---|
-| <a id="d53"></a>D53 | **Future evaluation direction, not implemented architecture (2026-11-06):** the user wants native Apple silicon GPU/ANE transcription while retaining NVIDIA CUDA and cloud options, accepts different backends when performance justifies them, and prioritizes single-file transcription. Evaluate full Whisper large-v3 on both platforms before choosing; within-file batching remains worth testing. The user selected `media-transcriber` and `youtube-collector` as the spin-off project names: the former stays independent of inference engine/hardware, and the latter encompasses media, captions, metadata and comments. Name availability is unverified. Component/repository extraction, queue topology and production backend choices remain proposals. The user requested a written handoff for separate follow-up sessions. | [Discussion and experiment handoff](TRANSCRIPTION_REDESIGN.md); future bounded assignments in TODO |
+| <a id="d53"></a>D53 | **Superseded in part by [D63](#d63)**, which settles the split, the queues and the services. **Future evaluation direction, not implemented architecture (2026-11-06):** the user wants native Apple silicon GPU/ANE transcription while retaining NVIDIA CUDA and cloud options, accepts different backends when performance justifies them, and prioritizes single-file transcription. Evaluate full Whisper large-v3 on both platforms before choosing; within-file batching remains worth testing. The user selected `media-transcriber` and `youtube-collector` as the spin-off project names: the former stays independent of inference engine/hardware, and the latter encompasses media, captions, metadata and comments. Name availability is unverified. Component/repository extraction, queue topology and production backend choices remain proposals. The user requested a written handoff for separate follow-up sessions. | [Discussion and experiment handoff](TRANSCRIPTION_REDESIGN.md); future bounded assignments in TODO |
 
 ### Dual transcription engines
 
@@ -308,6 +309,174 @@ The devcontainer is where agents work, so it never inherits the production mount
 | <a id="d54"></a>D54 | The user decided (2026-11-22) to isolate the devcontainer from host data, as youtube-collector does (its decision C28). This supersedes [D10](#d10). Opening the default devcontainer still starts Redis, the API container and the three workers. Every service gets development-only storage instead of the production mounts: a throwaway media library, its own model cache, no browser profile and its own Redis volume. The opt-in **youtube-whisperer (REAL DATA)** configuration (`.devcontainer/real-data/`) adds the real media library, model cache and a read-only profile back. It refuses to start without `ASSETS_DIR`, and it keeps the development Redis volume, so a development stack never shares the production queue. The devcontainer has its own Compose project, `youtube-whisperer-dev`, with no fixed container names and no published port, so it can run beside the production stack. Production Compose files are unchanged and keep the directory-named project, so production volumes and the queue persist. [T1](tasks/closed/T1.md) | Devcontainer storage and project; [README dev container](README.md#dev-container-recommended) |
 | <a id="d55"></a>D55 | The user decided (2026-11-22) that the devcontainer uses SSH agent forwarding instead of a `~/.ssh` bind mount, as youtube-collector does (its decision C31). No key files enter the container. The creation hook writes GitHub's SSH host keys, fetched over HTTPS from `api.github.com/meta`, to `~/.ssh/known_hosts`. [T1](tasks/closed/T1.md) | Devcontainer mounts and creation hook |
 | <a id="d56"></a>D56 | **Superseded in part by [D62](#d62)**, which removed the clone of `agent-workflow-common`. The user decided (2026-11-22) to provision persistent agent state and the shared `agent-workflow-common` checkout as youtube-collector does (its decision C61). The devcontainer's `dev_persist` volume holds Claude Code and Codex state, which survive rebuilds on one machine. The creation hook clones `agent-workflow-common` into that volume and links it at `/workspaces/agent-workflow-common`. The checkout is unpinned and never updated automatically, because the shared workflow is development tooling rather than part of the project. The user pulls it manually. [T1](tasks/closed/T1.md) | Devcontainer creation hook; shared agent tools |
+
+## Coordinator redesign
+
+**Accepted requirements, not implemented (2026-12-26).** This repository becomes a coordinator that calls two separate services over HTTP. `youtube-collector` downloads videos and captions, and `media-transcriber` transcribes media. Until the [switch-over](#switch-over), every other section of this document describes the running system, and its decisions stay in force.
+
+The IDs that start with C or M belong to the DESIGN of `youtube-collector` and of `media-transcriber`.
+
+### Scope of the coordinator
+
+The coordinator remembers what the user asked for, sends each step to the right service, and reports the result.
+
+- It downloads nothing, transcribes nothing, and never touches the staging share.
+- The collector and the transcribers never call each other. Only the coordinator calls them, and only through their HTTP APIs.
+- The collector and the transcribers still share the staging area as files. The collector writes the MP4, and a transcriber reads it and writes the SRT beside it ([D71](#d71)).
+- The coordinator passes on the paths that the services report, which are relative to the staging root.
+- The user moves finished files into the media library by hand.
+
+Not included in this version:
+
+- playlists, channels, file patterns and download-only jobs. The user can submit a playlist or a download-only job directly to the collector.
+- automatic retries, fallback from one transcriber to another, and automatic choice of a transcriber.
+- replacing an existing SRT.
+- notifications, a status page and a command-line interface.
+- backward compatibility with the current HTTP API, Python functions, settings, queue or file names.
+
+### Submission
+
+One submission holds one or more entries. The coordinator accepts or refuses each entry on its own, and gives the reason for a refusal. An entry has these fields:
+
+| Field | Meaning |
+|---|---|
+| Source, required | Exactly one of a video URL, or the path of a media file relative to the staging root |
+| `language`, required | `en-US` or `zh-CN` |
+| `transcriber`, required | `mac`, `cuda` or `azure` |
+| Ignore captions, optional | Always transcribe, even if YouTube has captions. It is off by default, and applies to a video URL only. |
+
+The coordinator MUST refuse an entry in these cases:
+
+- The URL does not name a single video, by the URL rules of the collector.
+- The path is not a plain relative path to a media file, by the path rules of the transcriber.
+- The named transcriber has no configured address.
+- Another job for the same video or the same file has not ended.
+
+The coordinator checks only the form of a path. A missing file fails the job later, when the transcriber looks for it.
+
+### Workflow of a job
+
+```text
+video URL:      queued → downloading → transcribing → done | failed
+                         downloading → done | failed
+existing file:  queued → transcribing → done | failed
+any job that no transcriber has received → cancelled
+```
+
+1. For a video URL, the coordinator submits a `videos-with-captions` job to the collector. If the entry ignores captions, it submits a `videos` job instead.
+2. The coordinator reads the collector's job at intervals until it is `finished`.
+3. If the captions are `downloaded` or `existing`, the job is `done`.
+4. Otherwise, if the media succeeded, the job is ready for its transcriber. This includes captions that are `unavailable` or in `error`. When [the transcriber is free](#one-job-at-a-time), the coordinator sends it the reported media path and the language.
+5. The coordinator reads the transcriber's job at intervals until it ends. Both `transcribed` and `existing` make the job `done`.
+
+For a file, the workflow starts at step 4 with the submitted path.
+
+### One job at a time
+
+The coordinator gives each transcriber one job at a time, so that a machine that stops can hold at most one job ([D72](#d72)).
+
+- It sends a job only if the transcriber's `/health` reports healthy, and no job that it sent there before is unfinished.
+- A job that the transcriber may have received counts as unfinished until its result is known.
+- Ready jobs for one transcriber go in the order of their submission. The transcribers do not wait for each other.
+- A ready job that is not sent yet can still be cancelled.
+- The rule does not apply to the collector, which receives each job at once.
+
+### Languages and captions
+
+| `language` | Caption candidates for the collector, in order | Sent to the transcriber |
+|---|---|---|
+| `en-US` | `en` | `en-US` |
+| `zh-CN` | `zh-CN`, `zh-Hans`, `zh` | `zh-CN` |
+
+- The candidates are broader than the language because the collector has no fallback to a shorter tag (C12). A request for `en-US` alone would miss a plain `en` track.
+- Captions that a person made and captions that YouTube generated both count. The collector prefers the first kind.
+- For `zh-CN`, captions in Traditional Chinese are acceptable, such as those for Hong Kong or Taiwan.
+
+### Waiting, failures and cancellation
+
+| Event | Result |
+|---|---|
+| A service cannot be reached, its work is paused, or the transcriber is unhealthy or busy | The job waits without a time limit, and shows the service that it waits for |
+| The download fails | The job fails with the collector's reason |
+| YouTube has no matching captions, or the caption service fails after a successful download | The job continues with transcription, also with `azure`, which costs money |
+| Transcription fails, or its output is rejected | The job fails with the transcriber's reason |
+| The media file is gone before transcription | The job fails, and the reason says that the file is missing |
+| A service no longer knows a job that the coordinator sent | The job fails with the reason "result unknown", and never counts as a success |
+
+- A job stays with the transcriber that it names, whatever the state of that machine.
+- The coordinator never repeats failed work. The user submits again, and MAY name another transcriber.
+- A later success for the same video or file clears the earlier failure.
+- The user can cancel a job until a transcriber may have received it. A download that has started still finishes, but nothing is transcribed.
+
+### State and recovery
+
+- One SQLite table holds one row for each job. It records the entry, the job ID at each service, the state, the error, the captions used, the file paths and the timestamps.
+- One background loop moves every job forward. A service that does not answer MUST NOT stop the progress of jobs that wait for another service.
+- After a restart, the loop continues from the saved job IDs.
+- If the process ends between sending a job and saving its ID, the coordinator sends the job again. The services keep existing files, so this is normally harmless. If the user has already moved the file, the video is downloaded again.
+- Finished and cancelled jobs stay for 30 days. Failed jobs stay until the user clears them or a later success clears them.
+- The services keep a finished job for 7 days by default. If the coordinator is off for longer, a result can become unknown.
+
+### Coordinator API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /jobs` | Submit one or more entries |
+| `GET /jobs`, `GET /jobs/{id}` | Read the state, the service that a job waits for, the captions used and the file paths |
+| `DELETE /jobs/{id}` | Cancel a job |
+| `GET /failures` | List the failures that are not cleared |
+| `DELETE /failures`, `DELETE /failures/{id}` | Clear all failures, or one |
+| `GET /health` | The coordinator's own health, and the state of each configured service |
+
+- FastAPI's `/docs` page is the user interface of the first version.
+- `/health` lists each service as up, down or paused, and passes on the collector's cookie warnings. A service that is down does not make the coordinator unhealthy.
+- When the MP4 and its SRT are both visible on the share, the work is complete and the user can move them. An MP4 alone means that the job is in progress or has failed.
+
+### Deployment of the coordinator
+
+- The coordinator runs as one container on the collector's Docker host, with one named volume for its database.
+- It has no GPU, staging mount, browser profile, model cache or Azure key.
+- The address of each service is a setting. A transcriber without an address is not available.
+- It uses Python 3.14, like the two services. The CUDA libraries that kept this repository on 3.12 ([D51](#d51)) move out.
+- It is unauthenticated and for a trusted LAN only ([D5](#d5)).
+
+### Switch-over
+
+1. Deploy and check the collector, the Mac transcriber and the Azure transcriber. Azure support is T27 of `media-transcriber`.
+2. Tag the last version of the current system. Then replace its downloaders, transcribers, workers and Redis in this repository.
+3. Run the coordinator beside the current system on another port, and try a few videos. Do not give one video to both systems, because their file names differ and it would be downloaded twice.
+4. Let the current system finish its queue, and move its files off the share.
+5. Stop the current system. Keep its Redis volume until the user is satisfied.
+6. Add the CUDA transcriber when its machine and image are available.
+
+At the switch-over, this document is rewritten to describe the coordinator.
+
+### Coordinator assumptions
+
+The user confirmed these points on 2026-12-26:
+
+- If a service refuses a request as invalid, the job fails. If a service answers with a server error, the job waits as for an unreachable service.
+- If a request to a transcriber gets no clear answer, the coordinator treats the job as possibly received, so it can no longer be cancelled.
+- Clearing a failure deletes its job from the coordinator. It does not clear the failure record that the service keeps.
+- If the collector fails an item after its media was published, for example because an SRT cannot be written, the job fails.
+- The polling interval and the request timeouts are implementation defaults.
+
+### Coordinator decisions
+
+The user made these decisions on 2026-12-26.
+
+| ID | Accepted decision and rationale | Applies to |
+|---|---|---|
+| <a id="d63"></a>D63 | This repository becomes a coordinator over `youtube-collector` and `media-transcriber`, rewritten in place under its current name. Nothing keeps backward compatibility. At the switch-over, this supersedes [D18](#d18), the naming of [D47](#d47) and the Python version of [D51](#d51), and it settles the open topology of [D53](#d53). | [Coordinator redesign](#coordinator-redesign) |
+| <a id="d64"></a>D64 | Azure Speech stays available, as an engine of `media-transcriber` in its own CPU deployment. Most of that service does not depend on the engine, so a third repository would copy it. A coordinator that called Azure itself would need the share, ffmpeg and the key. | T27 of `media-transcriber` |
+| <a id="d65"></a>D65 | Every job names `mac`, `cuda` or `azure`. There is no default, no generic Whisper choice and no fallback. The Mac and CUDA are both supported, and the coordinator works while either is absent. | [Submission](#submission) |
+| <a id="d66"></a>D66 | The coordinator accepts single videos and files on the share. It accepts no playlists for now, which agrees with C47, and no channels, file patterns or download-only jobs. | [Submission](#submission) |
+| <a id="d67"></a>D67 | One SQLite table and one polling loop replace Redis. Each service has its own queue (C1, M2), so the coordinator only follows jobs. | [State and recovery](#state-and-recovery) |
+| <a id="d68"></a>D68 | The language is required, and is `en-US` or `zh-CN`. Manual and generated captions both count, and an entry can ignore captions. Requiring manual captions was rejected as the default, because it would transcribe many more videos and change the collector. | [Languages and captions](#languages-and-captions) |
+| <a id="d69"></a>D69 | No automatic retry, one active job for each video or file, and cancellation only before a transcriber receives the job. A second transcription of one file could cost money, and on the Mac's share it could replace an SRT (M21). | [Waiting, failures and cancellation](#waiting-failures-and-cancellation) |
+| <a id="d70"></a>D70 | The switch-over needs the collector, the Mac and Azure, but does not wait for CUDA. Its GPU is down for a few weeks, and the current system has Azure, which the user still needs. | [Switch-over](#switch-over) |
+| <a id="d71"></a>D71 | The collector and the transcribers keep the shared staging area. The user prefers services that are coupled only through the coordinator's API calls, but accepts the shared files for now, because the media library is maintained by hand. The alternative was to upload media to the transcriber and return the SRT through the API. Revisit if the maintenance of the library is automated, or if a transcriber cannot mount the share. | [Scope of the coordinator](#scope-of-the-coordinator) |
+| <a id="d72"></a>D72 | The coordinator sends each transcriber one job at a time, and only while it is healthy. A transcriber accepts jobs even when it has lost the share, and cannot cancel them. Sending every ready job at once could strand a whole batch on one machine. The accepted cost is an idle gap of up to one polling interval between jobs. | [One job at a time](#one-job-at-a-time) |
 
 ## Engineering governance
 

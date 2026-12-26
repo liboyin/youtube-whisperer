@@ -12,7 +12,7 @@ This file holds the recommended order, the constraints that several tasks share,
 
 These items are outside the sequence:
 
-- The [transcription redesign handoff](../TRANSCRIPTION_REDESIGN.md) preserves the research behind DESIGN [D53](../DESIGN.md#d53). It is not an implementation assignment, and no backend or repository split is selected. Record bounded tasks when the user selects the platform experiments or later extraction work.
+- The [coordinator redesign](../DESIGN.md#coordinator-redesign) is accepted, but no task implements it yet. Record bounded tasks before the work starts. The [transcription redesign handoff](../TRANSCRIPTION_REDESIGN.md) is its history.
 - The settled decisions bind every task. Examples are file naming ([D47](../DESIGN.md#d47)), playlist continuation ([D17](../DESIGN.md#d17)), caption errors ([D16](../DESIGN.md#d16)), and compatibility, resource ownership, settings lifetime and worker identity ([D18](../DESIGN.md#d18) to [D21](../DESIGN.md#d21)).
 - Keep the existing Python entry points and all accepted product behavior. The translation interfaces that [D23](../DESIGN.md#d23) and [D24](../DESIGN.md#d24) removed are the only exception.
 

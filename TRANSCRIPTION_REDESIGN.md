@@ -1,5 +1,10 @@
 # Transcription redesign: discussion and experiment handoff
 
+**Status (2026-12-26):** this document is history. [DESIGN](DESIGN.md#coordinator-redesign) holds the accepted requirements, which differ from the proposals below in these points:
+
+- `youtube-collector` and `media-transcriber` exist as separate repositories, and each owns its queue. The orchestrator owns no shared queue.
+- `media-transcriber` uses MLX Whisper on the Mac and faster-whisper on CUDA. The user chose them without the experiments of sessions A to D.
+
 Recorded on 2026-11-06 from the architecture and backend research discussion. This is a proposal and research handoff, not an implemented design or authorization for the entire redesign. [DESIGN.md](DESIGN.md) owns accepted decisions and current product contracts; [TODO.md](tasks/TODO.md) owns future assignments and their execution boundaries; [AGENTS.md](AGENTS.md) owns working standards. Promote selected work into bounded TODO tasks when a follow-up session takes it on.
 
 The immediate deliverable is this document. No inference experiments, cloud calls, repository extraction, or runtime changes were performed in this session. Documentation validation consists of checking source claims, references and the diff; application gates and formal adversarial review are not required for this documentation-only change.
