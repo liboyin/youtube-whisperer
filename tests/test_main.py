@@ -1,14 +1,26 @@
-"""Tests for the entry point ``python3 -m youtube_whisperer``."""
+"""Tests for the entry point ``python3 -m youtube_whisperer``, also as a real process with a fake transcriber."""
 
+import contextlib
+import json
 import os
 import runpy
+import signal
+import socket
+import subprocess
 import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 import youtube_whisperer.__main__ as testee
 from youtube_whisperer.config import SettingsError
+from youtube_whisperer.store import Store
 
 ENVIRON = {
     'COORDINATOR_COLLECTOR_URL': 'http://collector.invalid',
@@ -63,3 +75,161 @@ def test_running_the_package_serves(monkeypatch):
     with patch.object(testee.uvicorn, 'run') as run, patch.object(testee.logging, 'basicConfig'):
         runpy.run_module('youtube_whisperer', run_name='__main__')
     run.assert_called_once()
+
+
+# The process
+
+
+WAIT_SECONDS = 20.0
+
+
+def wait_until(condition, description):
+    """Wait for something that another process brings about, and fail after a bound."""
+    deadline = time.monotonic() + WAIT_SECONDS
+    while not (result := condition()):
+        assert time.monotonic() < deadline, f'timed out waiting for {description}'
+        time.sleep(0.01)
+    return result
+
+
+class Transcriber:
+    """A fake Mac transcriber that counts submissions, and that can hold its answer back."""
+
+    def __init__(self):
+        """Answer at once."""
+        self.jobs, self.received, self.release = [], threading.Event(), threading.Event()
+        self.release.set()
+
+    def handler(self):
+        """Return the request handler of this transcriber."""
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            """Answer as media-transcriber does."""
+
+            def reply(self, status, body):
+                raw = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                if self.path == '/health':
+                    self.reply(200, {
+                        'healthy': True, 'database': {'ok': True}, 'staging': {'ok': True, 'paused': False},
+                        'engines': [{'name': 'mlx-whisper'}],
+                    })
+                elif self.path == '/jobs':
+                    self.reply(200, {'jobs': fake.jobs})
+                else:
+                    self.reply(200, next(job for job in fake.jobs if self.path == f'/jobs/{job["id"]}'))
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                job = {
+                    'id': f't{len(fake.jobs)}', 'state': 'running', 'outcome': None, 'srt_path': None, 'failure': None,
+                    'path': body['path'], 'submission_id': body['submission_id'],
+                }
+                fake.jobs.append(job)
+                fake.received.set()
+                fake.release.wait(WAIT_SECONDS)
+                with contextlib.suppress(OSError):  # the coordinator can have been killed meanwhile
+                    self.reply(202, job)
+
+            def log_message(self, format, *args):
+                """Keep request logs out of the test's streams."""
+
+        return Handler
+
+
+@pytest.fixture
+def transcriber(loopback_server):
+    """Provide a fake transcriber with its address, whose open requests end with the test."""
+    fake = Transcriber()
+    fake.url = loopback_server(fake.handler())
+    yield fake
+    fake.release.set()
+
+
+@pytest.fixture
+def start(tmp_path, transcriber):
+    """Provide a function that starts a coordinator process. Teardown kills and reaps each one."""
+    processes = []
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+
+    def request(method, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        call = urllib.request.Request(
+            f'http://127.0.0.1:{port}{path}', data, {'Content-Type': 'application/json'}, method=method,
+        )
+        try:
+            with urllib.request.urlopen(call, timeout=5) as response:
+                return json.load(response)
+        except urllib.error.URLError:
+            return None
+
+    def run():
+        with open(tmp_path / 'log', 'a') as log:
+            process = subprocess.Popen(
+                [sys.executable, '-m', 'youtube_whisperer'], cwd=tmp_path,
+                stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                env={
+                    'PATH': os.environ['PATH'], 'HOME': str(tmp_path), 'TMPDIR': str(tmp_path), 'LC_ALL': 'C.UTF-8',
+                    'PYTHONPATH': str(Path(testee.__file__).parents[1]),
+                    'COORDINATOR_COLLECTOR_URL': 'http://127.0.0.1:1', 'COORDINATOR_MAC_URL': transcriber.url,
+                    'COORDINATOR_DATABASE': str(tmp_path / 'jobs.sqlite3'), 'COORDINATOR_HOST': '127.0.0.1',
+                    'COORDINATOR_PORT': str(port),
+                },
+            )
+        processes.append(process)
+        wait_until(lambda: request('GET', '/health'), 'the coordinator to answer')
+        return process, request
+
+    yield run
+    for process in processes:
+        if process.poll() is None:
+            process.kill()
+        process.wait(WAIT_SECONDS)
+
+
+FILE = {'path': 'a.mp4', 'language': 'en-US', 'transcriber': 'mac'}
+
+
+def test_a_killed_process_continues_without_a_second_transcription(start, transcriber):
+    """The process dies after the transcriber has the job and before the answer. The next one finds it by its label."""
+    transcriber.release.clear()
+    process, request = start()
+    [result] = request('POST', '/jobs', [FILE])
+    job_id = result['job']['id']
+    assert transcriber.received.wait(WAIT_SECONDS)
+    process.kill()
+    process.wait(WAIT_SECONDS)
+    transcriber.release.set()
+    _, request = start()
+    transcriber.jobs[0] |= {'state': 'done', 'outcome': 'transcribed', 'srt_path': 'a.srt'}
+    job = wait_until(
+        lambda: (shown := request('GET', f'/jobs/{job_id}')) and shown['state'] == 'done' and shown, 'the job to end',
+    )
+    assert (job['srt_path'], job['srt_origin']) == ('a.srt', 'transcribed')
+    assert len(transcriber.jobs) == 1
+
+
+def test_sigterm_lets_an_open_submission_finish(start, transcriber, tmp_path):
+    """The answer is saved before the process ends, so the next start needs no search. Then the exit is clean."""
+    transcriber.release.clear()
+    process, request = start()
+    [result] = request('POST', '/jobs', [FILE])
+    assert transcriber.received.wait(WAIT_SECONDS)
+    started = time.monotonic()
+    process.send_signal(signal.SIGTERM)
+    time.sleep(0.3)  # the shutdown must be under way, and nothing outside the process shows that
+    assert process.poll() is None
+    transcriber.release.set()
+    # uvicorn ends itself with the signal that it got, after a complete shutdown.
+    assert process.wait(WAIT_SECONDS) in (0, -signal.SIGTERM)
+    assert time.monotonic() - started < 10  # below Docker's stop grace of 20 s
+    with Store(tmp_path / 'jobs.sqlite3', time.time) as store:
+        assert store.get(result['job']['id']).transcriber_job_id == 't0'

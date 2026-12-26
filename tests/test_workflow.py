@@ -657,6 +657,36 @@ def test_a_silent_transcriber_does_not_delay_the_others(world):
     assert len(world.transcribers[CUDA].named('submit')) == 1
 
 
+def test_stop_ends_the_run_after_the_open_requests(world):
+    """The answer that is on its way is saved, and no further job is sent."""
+    world.restart(poll_seconds=0.001)
+    video, other = world.submit(), world.submit(video='aaaaaaaaaaa')
+    first, second = world.submit(path='a.mp4'), world.submit(CUDA, path='b.mp4')
+    release = asyncio.Event()
+
+    async def slow(*_):
+        await release.wait()
+        return Accepted('late')
+
+    async def slow_health(*_):
+        await release.wait()
+        return UP
+
+    world.collector.answers['submit'] = world.transcribers[MAC].answers['submit'] = slow
+    world.transcribers[CUDA].answers['health'] = slow_health
+
+    async def scenario():
+        task = asyncio.create_task(world.flow.run())
+        await until(lambda: world.state(video) is S.DOWNLOADING and world.state(first) is S.TRANSCRIBING)
+        world.flow.stop()
+        release.set()
+        await asyncio.wait_for(task, 10)
+
+    asyncio.run(scenario())
+    assert (world.job(video).collector_job_id, world.job(first).transcriber_job_id) == ('late', 'late')
+    assert (world.state(other), world.state(second)) == (S.QUEUED, S.READY)
+
+
 def test_a_wake_up_ends_the_pause(world):
     """A new job starts at once, although the lanes would pause for an hour."""
     world.restart(poll_seconds=3600)

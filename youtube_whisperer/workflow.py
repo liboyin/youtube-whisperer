@@ -11,6 +11,7 @@ transcription could cost money (decision D76).
 """
 
 import asyncio
+import contextlib
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable, Mapping
@@ -100,6 +101,7 @@ class Workflow:
         self._clock = clock
         self._poll_seconds = poll_seconds
         self._wakes = {name: asyncio.Event() for name in (COLLECTOR, *self._transcribers)}
+        self._stopping = False
         self.observations: dict[str, Observation] = {}
 
     def wake(self) -> None:
@@ -107,8 +109,13 @@ class Workflow:
         for event in self._wakes.values():
             event.set()
 
+    def stop(self) -> None:
+        """Let ``run`` end after the requests that are open now. No further job is sent."""
+        self._stopping = True
+        self.wake()
+
     async def run(self) -> None:
-        """Run every lane until the task is cancelled.
+        """Run every lane until ``stop``, or until the task is cancelled.
 
         Raises:
             ExceptionGroup: If the database fails. The caller then ends the process, because the state of
@@ -122,7 +129,7 @@ class Workflow:
     async def _lane(self, name: str, round_: Callable[[], Awaitable[None]]) -> None:
         """Repeat the rounds of one service, with a pause that a wake-up ends."""
         wake = self._wakes[name]
-        while True:
+        while not self._stopping:
             wake.clear()
             try:
                 await round_()
@@ -130,11 +137,9 @@ class Workflow:
                 raise
             except Exception:
                 logger.exception('A round for the service %s failed', name)
-            try:
+            with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(self._poll_seconds):
                     await wake.wait()
-            except TimeoutError:
-                pass
 
     def _observe(self, name: str, health: Health) -> None:
         """Keep what a lane saw, and log each change of the state."""
@@ -153,6 +158,8 @@ class Workflow:
             return
         # A job can change while an earlier one waits for its answer. The store then refuses the step.
         for job in self._store.jobs(JobState.QUEUED, JobState.DOWNLOADING, JobState.CANCELLING):
+            if self._stopping:
+                return
             try:
                 await self._advance_download(job, accepts_work=health.state is HealthState.UP)
             except sqlite3.Error:
@@ -232,7 +239,7 @@ class Workflow:
             if job.transcriber is name:
                 await self._advance_transcription(client, job)
                 break
-        if health.state is not HealthState.UP:
+        if health.state is not HealthState.UP or self._stopping:
             return
         for job in self._store.jobs(JobState.READY):
             if job.transcriber is name:

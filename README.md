@@ -6,7 +6,7 @@
 - [tasks/TODO.md](tasks/TODO.md) owns the outstanding work.
 - [AGENTS.md](AGENTS.md) and [WORKFLOW.md](WORKFLOW.md) own the working standards.
 
-**Status: the coordinator is incomplete.** It starts and reads its settings, but it accepts no jobs yet. The tasks T14 to T16 add the rest.
+**Status: the coordinator is complete but untried.** It is tested against fake services only. The tasks T15 and T16 add end-to-end tests and the switch-over. Until then, the old system does the work.
 
 **The old system.** Its last version, which downloads and transcribes by itself, has the Git tag `monolith-final`. Use the README, the code and the Compose files of that tag to run it. [Switch-over](DESIGN.md#switch-over) says how to do that without losing its queue.
 
@@ -61,10 +61,34 @@ docker compose build
 docker compose up -d
 ```
 
-- The interactive API documentation is at `http://<host>:8002/docs`.
+- The interactive API documentation at `http://<host>:8002/docs` is the user interface. It describes every field.
 - Compose passes only the variables of the table below into the container. If `.env` still holds settings of the old system, they do not reach it.
 - The Compose project is `youtube-whisperer-coordinator`. A command in this folder therefore never touches the containers or the Redis volume of the old system.
 - The build fetches shared helpers from GitHub at `docker-build-common` tag `v1.3.0`. [The design](DESIGN.md#build-helpers-come-from-a-shared-repository) explains why.
+
+### Using it
+
+Submit a video, or a file that is already on the share:
+
+```sh
+curl http://<host>:8002/jobs -H 'Content-Type: application/json' -d '[
+  {"url": "https://youtu.be/dQw4w9WgXcQ", "language": "en-US", "transcriber": "mac"},
+  {"path": "clip.mp4", "language": "zh-CN", "transcriber": "azure"}
+]'
+```
+
+- Each entry gets its own answer: the new job, or the reason why it was refused.
+- `GET /jobs/{id}` shows the state, and what the job waits for.
+- **When the MP4 and its SRT are both on the share, you can move them.** An MP4 alone means that the job still runs or has failed.
+- `DELETE /jobs/{id}` cancels a job until a transcriber has it. After that, `DELETE /jobs/{id}?give_up=true` ends it on the coordinator's side only. The machine can still finish it, and Azure can still charge for it.
+- `GET /failures` lists what failed. To try again, submit the entry again, with another transcriber if you like. The failure disappears when the new job succeeds.
+- If a job fails with "Result unknown", look at the share first. The transcription can have finished, and with Azure it can have cost money.
+- `GET /health` answers 200 as long as the coordinator itself works. It lists each service as up, paused, unhealthy or down.
+
+### Stopping and failures of the process
+
+- `docker compose stop` lets open requests to the services finish for up to 5 seconds. The next start continues every job.
+- If the database fails, no job can move. `/health` then answers 503, and the process ends after 60 seconds, so that Docker starts it again.
 
 ### Running components directly
 

@@ -38,6 +38,9 @@ services:
     ports:
       - "${COORDINATOR_HOST_PORT:-8002}:8000"
     restart: unless-stopped
+    # Longer than uvicorn's 5 s for open requests plus the 5 s in which the loop finishes its own. A longer
+    # request is abandoned, and the next start continues from the saved state.
+    stop_grace_period: 20s
     volumes:
       # The job records. A named volume, so they survive the container. `docker compose down -v`
       # deletes it.

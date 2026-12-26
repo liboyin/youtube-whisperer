@@ -1,6 +1,6 @@
 """Run the coordinator: ``python3 -m youtube_whisperer`` (DESIGN "Deployment of the coordinator").
 
-One uvicorn process serves the API and will run the workflow loop, so there must never be several
+One uvicorn process serves the API and runs the workflow loop, so there must never be several
 server processes. The settings come from the environment (``config.Settings``).
 """
 
