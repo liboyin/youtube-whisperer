@@ -65,7 +65,6 @@ The user chooses Claude Code or Codex as the main harness. Every formal review u
 
 - Real host data is the coordinator's production database, and everything behind the two services: the staging share, the media library, the browser profile and the model weights. No development run or test run reads or writes it.
 - NEVER read or copy that browser profile. It holds live session cookies.
-- Never read a `.env` file. It can still hold the Azure Speech key of the old system, so never echo, log, commit or transmit its values.
 - Each run of the coordinator against the address of a real service needs the user's explicit authorization. This includes a manual end-to-end check.
 - Such a run can use the user's YouTube account and risk a flag on it. Azure Speech bills each transcription.
 - The same authorization is needed to run the old system from its tag.
